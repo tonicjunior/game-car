@@ -1,0 +1,872 @@
+// ============================================================
+//  Pixel art gerada por código (sem assets externos)
+//  Tudo é desenhado em baixa resolução e exibido com escala PX.
+// ============================================================
+
+const Art = {
+  mk(w, h, readback = false) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: readback });
+    g.imageSmoothingEnabled = false;
+    return [c, g];
+  },
+  add(scene, key, canvas) {
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+    scene.textures.addCanvas(key, canvas);
+  },
+  R(g, x, y, w, h, col) {
+    g.fillStyle = hex(col);
+    g.fillRect(x, y, w, h);
+  },
+  C(g, cx, cy, r, col) {
+    g.fillStyle = hex(col);
+    for (let y = Math.floor(cy - r - 1); y <= Math.ceil(cy + r + 1); y++)
+      for (let x = Math.floor(cx - r - 1); x <= Math.ceil(cx + r + 1); x++) {
+        const dx = x + 0.5 - cx,
+          dy = y + 0.5 - cy;
+        if (dx * dx + dy * dy <= r * r) g.fillRect(x, y, 1, 1);
+      }
+  },
+  // retângulo arredondado "pixel" (cantos cortados)
+  RR(g, x, y, w, h, col, cut = 1) {
+    g.fillStyle = hex(col);
+    g.fillRect(x + cut, y, w - cut * 2, h);
+    g.fillRect(x, y + cut, w, h - cut * 2);
+    if (cut >= 2) {
+      g.fillRect(x + 1, y + 1, w - 2, h - 2);
+    }
+  },
+  grid(scene, key, rows, pal) {
+    const h = rows.length,
+      w = rows[0].length;
+    const [c, g] = this.mk(w, h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const ch = rows[y][x];
+        if (ch !== "." && pal[ch] != null) this.R(g, x, y, 1, 1, pal[ch]);
+      }
+    this.add(scene, key, c);
+    return c;
+  },
+
+  // ----------------------------------------------------------
+  generate(scene) {
+    const O = COL.ink;
+    this.wheel(scene);
+    TRUCK_COLORS.forEach((tc) => this.truck(scene, "truck_" + tc.key, tc));
+    this.cats(scene);
+    this.cargos(scene);
+    this.coin(scene);
+    this.flags(scene);
+    this.house(scene);
+    this.client(scene);
+    this.decor(scene);
+    this.particles(scene);
+    this.icons(scene);
+    this.sky(scene);
+    Object.keys(BIOMES).forEach((k) => this.silhouettes(scene, BIOMES[k]));
+
+    // animações globais
+    const A = scene.anims;
+    if (!A.exists("client_wave"))
+      A.create({ key: "client_wave", frames: [{ key: "client0" }, { key: "client1" }], frameRate: 4, repeat: -1 });
+    if (!A.exists("client_jump"))
+      A.create({ key: "client_jump", frames: [{ key: "client1" }, { key: "client2" }], frameRate: 8, repeat: -1 });
+    if (!A.exists("bird_fly"))
+      A.create({ key: "bird_fly", frames: [{ key: "bird0" }, { key: "bird1" }], frameRate: 7, repeat: -1 });
+    if (!A.exists("smoke_puff"))
+      A.create({ key: "smoke_puff", frames: [{ key: "p_smoke" }], frameRate: 1 });
+  },
+
+  wheel(scene) {
+    this.grid(
+      scene,
+      "wheel",
+      [
+        "..OOOOO..",
+        ".OTTLTTO.",
+        "OTThhhTTO",
+        "OThHHHhTO",
+        "OLhHcHhLO",
+        "OThHHHhTO",
+        "OTThhhTTO",
+        ".OTTLTTO.",
+        "..OOOOO..",
+      ],
+      { O: COL.ink, T: 0x4e4558, L: 0x7a6f88, h: 0xe6e8f2, H: 0xa9adc4, c: COL.ink }
+    );
+  },
+
+  // caminhão de entregas, virado para a direita. 34x17 arte.
+  // origem de projeto (0,0) do mundo = arte (17,14)
+  truck(scene, key, tc) {
+    const O = COL.ink,
+      B = tc.body,
+      D = tc.dark,
+      L = tc.light,
+      W = 0xffffff,
+      G = 0xbff0ff,
+      Y = 0xffe27a,
+      K = 0x8a8fa8;
+    const [c, g] = this.mk(34, 17);
+    const R = (x, y, w, h, col) => this.R(g, x, y, w, h, col);
+    // chassi
+    R(1, 11, 33, 6, O);
+    R(0, 12, 34, 4, O);
+    R(1, 12, 32, 4, B);
+    R(1, 12, 32, 1, L);
+    R(1, 15, 32, 1, D);
+    R(3, 13, 16, 1, W); // faixa lateral
+    R(5, 14, 12, 1, D);
+    // grade traseira
+    R(0, 7, 4, 5, O);
+    R(1, 8, 2, 4, B);
+    R(1, 8, 2, 1, L);
+    R(0, 12, 1, 3, K); // para-choque traseiro
+    // cabine
+    R(20, 7, 14, 5, O);
+    R(21, 8, 12, 4, B);
+    R(21, 8, 12, 1, L);
+    R(26, 8, 1, 4, D); // porta
+    R(24, 10, 2, 1, D); // maçaneta
+    // coraçãozinho na porta
+    R(28, 9, 1, 1, W);
+    R(30, 9, 1, 1, W);
+    R(28, 10, 3, 1, W);
+    R(29, 11, 1, 1, W);
+    // grade frontal da caçamba
+    R(19, 2, 3, 6, O);
+    R(20, 3, 1, 4, L);
+    R(19, 4, 1, 1, O);
+    // para-brisa
+    R(30, 2, 4, 6, O);
+    R(31, 3, 2, 4, G);
+    R(31, 3, 1, 2, W);
+    // farol e para-choque
+    R(33, 12, 1, 2, Y);
+    R(33, 14, 1, 2, K);
+    // arcos das rodas (sombra)
+    [7, 27].forEach((wx) => {
+      R(wx - 4, 15, 9, 2, O);
+      R(wx - 3, 14, 7, 1, O);
+    });
+    this.add(scene, key, c);
+
+    // ícone pequeno do caminhão (barra de progresso / garagem)
+    const [c2, g2] = this.mk(9, 6);
+    this.R(g2, 0, 1, 9, 4, O);
+    this.R(g2, 1, 2, 7, 2, B);
+    this.R(g2, 5, 0, 4, 2, O);
+    this.R(g2, 6, 1, 2, 1, B);
+    this.R(g2, 1, 4, 2, 2, O);
+    this.R(g2, 6, 4, 2, 2, O);
+    this.add(scene, key + "_ico", c2);
+  },
+
+  cats(scene) {
+    const pal = {
+      O: COL.ink,
+      F: 0xffb066,
+      f: 0xffe0b8,
+      E: COL.ink,
+      P: 0xff8fa3,
+      W: 0xffffff,
+      S: 0x7fd3ff,
+      I: 0xff9fbf,
+    };
+    const base = [
+      ".O......O.",
+      "OIO....OIO",
+      "OFFOOOOFFO",
+      "OFFFFFFFFO",
+      "OFEFFFFEFO",
+      "OFEFFFFEFO",
+      "OPFFffFFPO",
+      ".OFFFFFFO.",
+      "..OOOOOO..",
+    ];
+    const v = (rows, edits) => {
+      const r = rows.slice();
+      Object.keys(edits).forEach((k) => (r[k] = edits[k]));
+      return r;
+    };
+    this.grid(scene, "cat_n", base, pal);
+    this.grid(scene, "cat_h", v(base, { 4: "OEFEFFEFEO", 5: "OFFFFFFFFO", 6: "OPFfEEfFPO" }), pal);
+    this.grid(scene, "cat_s", v(base, { 3: "OFWWFFWWFS", 4: "OFWEFFWEFS", 5: "OFFFFFFFFO", 6: "OPFFEEFFPO" }), pal);
+    this.grid(scene, "cat_x", v(base, { 4: "OEFEFFEFEO", 5: "OFEFFFFEFO", 6: "OPFFEEFFPO" }), pal);
+    this.grid(scene, "cat_b", v(base, { 4: "OFFFFFFFFO", 5: "OEEEFFEEEO", 6: "OPFfffFFPO" }), pal); // piscando
+  },
+
+  cargos(scene) {
+    this.cargoBase(scene);
+    // variantes rachadas (1 e 2 rachaduras)
+    const cracks = {
+      cake: [
+        [[4, 3], [5, 4], [4, 5], [5, 6], [4, 7]],
+        [[8, 4], [7, 5], [8, 6], [7, 7], [1, 6], [2, 7]],
+      ],
+      gift: [
+        [[2, 3], [3, 4], [2, 5], [3, 6], [2, 7]],
+        [[7, 6], [8, 7], [7, 8], [8, 3], [7, 4]],
+      ],
+      eggs: [
+        [[1, 1], [2, 2], [5, 4], [6, 5], [5, 6]],
+        [[9, 1], [10, 2], [9, 2], [2, 4], [3, 5], [8, 5], [9, 6]],
+      ],
+    };
+    Object.keys(cracks).forEach((k) => {
+      const src = scene.textures.get("cargo_" + k).getSourceImage();
+      [1, 2].forEach((lvl) => {
+        const [c, g] = this.mk(src.width, src.height);
+        g.drawImage(src, 0, 0);
+        cracks[k].slice(0, lvl).forEach((path) => path.forEach(([x, y]) => this.R(g, x, y, 1, 1, COL.ink)));
+        this.add(scene, `cargo_${k}_c${lvl}`, c);
+      });
+    });
+  },
+
+  cargoBase(scene) {
+    const O = COL.ink;
+    this.grid(
+      scene,
+      "cargo_cake",
+      [
+        "....rr....",
+        "...rRrO...",
+        ".OOOrrOOO.",
+        "OppppppppO",
+        "OpWpppWppO",
+        "OccpcccpcO",
+        "OyyyyyyyyO",
+        "OccccccccO",
+        "OOOOOOOOOO",
+      ],
+      { O, r: 0xe8364f, R: 0xffffff, p: 0xff9fbf, W: 0xffffff, c: 0xfff1dc, y: 0xf6c46e }
+    );
+    this.grid(
+      scene,
+      "cargo_gift",
+      [
+        "..yy..yy..",
+        ".yOOyyOOy.",
+        "OOOOyyOOOO",
+        "ORrRyyRRRO",
+        "ORRRyyRRRO",
+        "OyyyyyyyyO",
+        "OYYYyyYYYO",
+        "ORRRyyRRRO",
+        "ORRRyyRRRO",
+        "OOOOOOOOOO",
+      ],
+      { O, R: 0xe8475a, r: 0xff9aa2, y: 0xffd75e, Y: 0xc4303f }
+    );
+    this.grid(
+      scene,
+      "cargo_eggs",
+      [
+        ".OO..OO..OO.",
+        "OeWOOeWOOeWO",
+        "OeeeeeeeeeeO",
+        "OOOOOOOOOOOO",
+        "ObbbbbbbbbbO",
+        "OBBBBBBBBBBO",
+        "ObbbbbbbbbbO",
+        "OOOOOOOOOOOO",
+      ],
+      { O, e: 0xfff3e0, W: 0xffffff, b: 0xd99a5b, B: 0xa86e38 }
+    );
+  },
+
+  coin(scene) {
+    this.grid(
+      scene,
+      "coin",
+      ["..OOO..", ".OyyyO.", "OyWyydO", "OyWyydO", "OyyyydO", ".OdddO.", "..OOO.."],
+      { O: COL.ink, y: 0xffd75e, d: 0xe0a838, W: 0xffffff }
+    );
+  },
+
+  flags(scene) {
+    const O = COL.ink;
+    // mastro
+    const [c, g] = this.mk(3, 24);
+    this.R(g, 1, 2, 1, 22, O);
+    this.R(g, 0, 0, 3, 3, O);
+    this.R(g, 1, 1, 1, 1, 0xffd75e);
+    this.add(scene, "pole", c);
+    const cloth = (key, a, b) =>
+      this.grid(scene, key, ["OOOO....", "OaaaOOO.", "OabaaaaO", "OaaaaaaO", "OaaaOOO.", "OOOO...."], { O, a, b });
+    cloth("cloth_off", 0xf0605d, 0xffffff);
+    cloth("cloth_on", 0x7fdc8c, 0xffffff);
+    // fita de chegada (meia)
+    const [c2, g2] = this.mk(16, 3);
+    this.R(g2, 0, 0, 16, 3, O);
+    for (let i = 0; i < 16; i += 2) this.R(g2, i, 1, 1, 1, i % 4 ? 0xffffff : 0xf0605d);
+    this.R(g2, 0, 1, 16, 1, 0xf0605d);
+    for (let i = 0; i < 16; i += 4) this.R(g2, i, 1, 2, 1, 0xffffff);
+    this.add(scene, "ribbon", c2);
+    // poste listrado
+    const [c3, g3] = this.mk(3, 20);
+    this.R(g3, 0, 0, 3, 20, O);
+    for (let y = 1; y < 19; y++) this.R(g3, 1, y, 1, 1, Math.floor(y / 3) % 2 ? 0xffffff : 0xf0605d);
+    this.add(scene, "post", c3);
+  },
+
+  house(scene) {
+    const O = COL.ink;
+    const [c, g] = this.mk(40, 34);
+    const R = (x, y, w, h, col) => this.R(g, x, y, w, h, col);
+    const wall = 0xfff6e9,
+      wallS = 0xf1dcc8,
+      roof = 0xf0798f,
+      roofD = 0xc9536e,
+      roofL = 0xffa7b6;
+    // chaminé
+    R(28, 2, 6, 10, O);
+    R(29, 3, 4, 8, 0xd9a07a);
+    R(29, 3, 4, 1, 0xf2c19f);
+    // telhado
+    for (let i = 0; i < 12; i++) {
+      R(8 - i + 0, 4 + i, 24 + i * 2, 1, O);
+      R(9 - i + 0, 4 + i, 22 + i * 2, 1, i % 3 === 0 ? roofL : roof);
+    }
+    R(0, 15, 40, 3, O);
+    R(1, 16, 38, 1, roofD);
+    // parede
+    R(3, 18, 34, 16, O);
+    R(4, 18, 32, 15, wall);
+    R(4, 18, 32, 2, wallS);
+    // porta
+    R(16, 22, 9, 12, O);
+    R(17, 23, 7, 11, 0x7fc8ec);
+    R(17, 23, 7, 1, 0xb9e8ff);
+    R(22, 28, 1, 1, O);
+    // janelas
+    [6, 28].forEach((x) => {
+      R(x, 21, 7, 7, O);
+      R(x + 1, 22, 5, 5, 0xbff0ff);
+      R(x + 3, 22, 1, 5, O);
+      R(x + 1, 24, 5, 1, O);
+      R(x + 1, 22, 1, 1, 0xffffff);
+      R(x - 1, 28, 9, 1, O);
+      R(x, 27, 7, 1, 0x7ad65a);
+    });
+    // janela redonda do telhado
+    this.C(g, 20, 10, 3, O);
+    this.C(g, 20, 10, 2, 0xffe27a);
+    this.add(scene, "house", c);
+
+    // caixa de correio
+    this.grid(
+      scene,
+      "mailbox",
+      ["..OOOOO.", ".OBBBBBO", "OBbbbbBO", "OBBBBBBO", "OOOOOOOO", "...OO...", "...OO...", "...OO...", "..OOOO.."],
+      { O, B: 0x6ec3f0, b: 0xb9e8ff }
+    );
+    // placa de chegada
+    this.grid(
+      scene,
+      "sign_home",
+      [
+        "OOOOOOOOOOOOO",
+        "OyyyyyyyyyyyO",
+        "OyOOyOyOyOOyO",
+        "OyOyyOyOyOyyO",
+        "OyOOyOOOyOOyO",
+        "OyyyyyyyyyyyO",
+        "OOOOOOOOOOOOO",
+        ".....OOO.....",
+        ".....OOO.....",
+        ".....OOO.....",
+      ],
+      { O, y: 0xffd75e }
+    );
+  },
+
+  client(scene) {
+    const pal = { O: COL.ink, W: 0xffffff, K: 0x4a3d52, P: 0xff9fbf, B: 0x9be3c3 };
+    const head = [
+      ".OO....OO.",
+      "OKKOOOOKKO",
+      "OWWWWWWWWO",
+      "OWKKWWKKWO",
+      "OWKWWWWKWO",
+      "OPWWKKWWPO",
+      ".OWWWWWWO.",
+    ];
+    const f0 = head.concat(["..OBBBBO..", ".OBBBBBBO.", "OKOBBBBOKO", ".OBBBBBBO.", "..OK..KO..", "..OO..OO.."]);
+    const f1 = head.concat(["OK.OBBO.KO", "OKOBBBBOKO", ".OBBBBBBO.", ".OBBBBBBO.", "..OK..KO..", "..OO..OO.."]);
+    this.grid(scene, "client0", f0, pal);
+    this.grid(scene, "client1", f1, pal);
+    // pulo: personagem 1 linha acima (mesmo tamanho)
+    this.grid(scene, "client2", f1.slice(1).concat([".........."]), pal);
+  },
+
+  decor(scene) {
+    const O = COL.ink;
+    // árvore redonda (campo)
+    {
+      const [c, g] = this.mk(24, 30);
+      const blobs = [
+        [12, 9, 7],
+        [6, 13, 5],
+        [18, 13, 5],
+        [12, 15, 6],
+        [8, 6, 4],
+        [16, 6, 4],
+      ];
+      this.R(g, 10, 17, 5, 13, O);
+      this.R(g, 11, 17, 3, 13, 0xa8764a);
+      this.R(g, 11, 17, 1, 13, 0xc99566);
+      blobs.forEach((b) => this.C(g, b[0], b[1], b[2] + 1, O));
+      blobs.forEach((b) => this.C(g, b[0], b[1], b[2], 0x3f9b46));
+      blobs.forEach((b) => this.C(g, b[0] - 1, b[1] - 1, b[2] - 1.5, 0x5cbf4e));
+      blobs.forEach((b) => this.C(g, b[0] - 2, b[1] - 2, b[2] - 3.5, 0x8ee06a));
+      this.add(scene, "tree", c);
+    }
+    // arbusto
+    {
+      const [c, g] = this.mk(14, 8);
+      [
+        [4, 5, 3],
+        [9, 5, 3.5],
+        [7, 3.5, 3],
+      ].forEach((b) => this.C(g, b[0], b[1], b[2] + 1, O));
+      [
+        [4, 5, 3],
+        [9, 5, 3.5],
+        [7, 3.5, 3],
+      ].forEach((b) => this.C(g, b[0], b[1], b[2], 0x4cae4c));
+      this.C(g, 6, 3, 1.5, 0x8ee06a);
+      this.add(scene, "bush", c);
+    }
+    this.grid(scene, "flower", [".p.", "pyp", ".p.", ".g.", "gg."], { p: 0xff9fbf, y: 0xffe27a, g: 0x3f9b46 });
+    this.grid(scene, "flower2", [".w.", "wyw", ".w.", ".g.", ".gg"], { w: 0xffffff, y: 0xffd75e, g: 0x3f9b46 });
+    this.grid(scene, "tuft", ["g.g.g", ".ggg."], { g: 0x3f9b46 });
+    this.grid(scene, "tuftdry", ["d..d.", ".dd.d"], { d: 0xc9874a });
+    // pinheiro com neve
+    {
+      const [c, g] = this.mk(18, 30);
+      this.R(g, 7, 24, 4, 6, O);
+      this.R(g, 8, 24, 2, 6, 0x8a6244);
+      const layer = (y, w, h) => {
+        for (let i = 0; i < h; i++) {
+          const ww = Math.round(2 + ((w - 2) * i) / (h - 1));
+          this.R(g, 9 - Math.ceil(ww / 2) - 1, y + i, ww + 2, 1, O);
+        }
+        for (let i = 0; i < h - 1; i++) {
+          const ww = Math.round(2 + ((w - 2) * i) / (h - 1));
+          this.R(g, 9 - Math.ceil(ww / 2), y + i, ww, 1, i < 2 ? 0xffffff : i % 2 ? 0x2f8f6a : 0x3aa67a);
+        }
+      };
+      layer(1, 8, 9);
+      layer(7, 12, 9);
+      layer(13, 16, 11);
+      this.add(scene, "pine", c);
+    }
+    // boneco de neve
+    this.grid(
+      scene,
+      "snowman",
+      [
+        "...OOOO...",
+        "..OKKKKO..",
+        ".OOOOOOOO.",
+        "..OWWWWO..",
+        ".OWKWWKWO.",
+        ".OWWWoooO.",
+        "..OrrrrO..",
+        ".OWWrWWWO.",
+        "OWWWWWWWWO",
+        "OWWWKWWWWO",
+        "OWWWWWWWWO",
+        "OWWWKWWWWO",
+        ".OWWWWWWO.",
+        "..OOOOOO..",
+      ],
+      { O, K: 0x3a2d3f, W: 0xffffff, o: 0xffa463, r: 0xe8475a }
+    );
+    this.grid(scene, "crystal", ["..O..", ".OcO.", "OcCcO", "OcCcO", "OcCcO", ".OcO.", "..O.."], {
+      O: 0x3f8fc6,
+      c: 0xb9f2ff,
+      C: 0xffffff,
+    });
+    // cactos
+    this.grid(
+      scene,
+      "cactus",
+      [
+        "...OOO...",
+        "..OgGgO..",
+        "..OgGgO..",
+        "OO.gGg.OO",
+        "OgOgGgOgO",
+        "OgOgGgOgO",
+        "OgggGgggO",
+        ".OOgGgOO.",
+        "..OgGgO..",
+        "..OgGgO..",
+        "..OgGgO..",
+        "..OgGgO..",
+        "..OgGgO..",
+        "..OgGgO..",
+      ],
+      { O, g: 0x4fb06a, G: 0x86d98a }
+    );
+    this.grid(
+      scene,
+      "cactus2",
+      [".OOO.", "OgGgO", "OgGgO", "OgGpO", "OgGgO", "OgGgO", "OgGgO", "OgGgO"],
+      { O, g: 0x4fb06a, G: 0x86d98a, p: 0xff9fbf }
+    );
+    this.grid(scene, "rock", ["..OOOO..", ".OrrRrO.", "OrRrrrrO", "OrrrrrdO", "OOOOOOOO"], {
+      O,
+      r: 0xc9a07a,
+      R: 0xe8c9a6,
+      d: 0xa47c58,
+    });
+    // pássaro (2 quadros)
+    this.grid(scene, "bird0", ["O...O..", ".O.O.OO", "..OOOy.", "...O..."], { O, y: 0xffa463 });
+    this.grid(scene, "bird1", ["...O...", "..OOOOO", ".O.O.y.", "O......"], { O, y: 0xffa463 });
+  },
+
+  particles(scene) {
+    const one = (key, w, h, fn) => {
+      const [c, g] = this.mk(w, h);
+      fn(g);
+      this.add(scene, key, c);
+    };
+    one("p_px", 2, 2, (g) => this.R(g, 0, 0, 2, 2, 0xffffff));
+    one("p_dust", 5, 5, (g) => this.C(g, 2.5, 2.5, 2.5, 0xffffff));
+    one("p_smoke", 7, 7, (g) => this.C(g, 3.5, 3.5, 3.5, 0xffffff));
+    one("p_leaf", 3, 2, (g) => {
+      this.R(g, 0, 0, 2, 1, 0xffffff);
+      this.R(g, 1, 1, 2, 1, 0xffffff);
+    });
+    this.grid(scene, "p_heart", [".OO.OO.", "OppOppO", "OpWpppO", "OpppppO", ".OpppO.", "..OpO..", "...O..."], {
+      O: COL.ink,
+      p: 0xff7f9d,
+      W: 0xffffff,
+    });
+    this.grid(scene, "p_star", ["..y..", ".yyy.", "yyyyy", ".yyy.", ".y.y."], { y: 0xffffff });
+    this.grid(scene, "p_sweat", [".s.", "sss", "sWs", ".s."], { s: 0x7fd3ff, W: 0xffffff });
+    this.grid(scene, "p_bang", ["OOO", "OyO", "OyO", "OyO", "OOO", "OyO", "OOO"], { O: COL.ink, y: 0xffd75e });
+    this.grid(scene, "p_speed", ["wwwwwwwwwwww"], { w: 0xffffff });
+  },
+
+  icons(scene) {
+    const O = COL.ink;
+    // pausa (estilo pílulas)
+    this.grid(
+      scene,
+      "i_pause",
+      [".OOO.OOO.", "OlLlOlLlO", "OlbbOlbbO", "OlbbOlbbO", "OlbbOlbbO", "OlbbOlbbO", "ObbbObbbO", ".OOO.OOO."],
+      { O, l: 0xd9f4ff, L: 0xffffff, b: 0x9fdcf7 }
+    );
+    this.grid(
+      scene,
+      "i_sound",
+      ["....O....", "...OO..O.", "OOOwO.O.O", "OwwwO..OO", "OwwwO..OO", "OOOwO.O.O", "...OO..O.", "....O...."],
+      { O, w: 0xffffff }
+    );
+    this.grid(
+      scene,
+      "i_mute",
+      ["....O....", "...OO....", "OOOwO.O.O", "OwwwO..O.", "OwwwO..O.", "OOOwO.O.O", "...OO....", "....O...."],
+      { O, w: 0xffffff }
+    );
+    this.grid(scene, "i_clock", [".OOOOO.", "OwwOwwO", "OwwOwwO", "OwwOOwO", "OwwwwwO", "OwwwwwO", ".OOOOO."], {
+      O,
+      w: 0xffffff,
+    });
+    this.grid(
+      scene,
+      "i_house",
+      ["...O...", "..OpO..", ".OpppO.", "OpppppO", ".OwwwO.", ".OwOwO.", ".OOOOO."],
+      { O, p: 0xf0798f, w: 0xfff6e9 }
+    );
+    this.grid(scene, "i_lock", ["..OOO..", ".O...O.", ".O...O.", "OOOOOOO", "OyyyyyO", "OyyOyyO", "OyyOyyO", "OOOOOOO"], {
+      O,
+      y: 0xffd75e,
+    });
+    this.grid(
+      scene,
+      "star_on",
+      [
+        ".....O.....",
+        "....OyO....",
+        "....OyO....",
+        "OOOOyyyOOOO",
+        "OyyyWyyyyyO",
+        ".OyyWyyyyO.",
+        "..OyyyyyO..",
+        "..OyyOyyO..",
+        ".OyyO.OyyO.",
+        ".OOO...OOO.",
+      ],
+      { O, y: 0xffd75e, W: 0xffffff }
+    );
+    this.grid(
+      scene,
+      "star_off",
+      [
+        ".....O.....",
+        "....OyO....",
+        "....OyO....",
+        "OOOOyyyOOOO",
+        "OyyyyyyyyyO",
+        ".OyyyyyyyO.",
+        "..OyyyyyO..",
+        "..OyyOyyO..",
+        ".OyyO.OyyO.",
+        ".OOO...OOO.",
+      ],
+      { O, y: 0xb9b4c7 }
+    );
+    this.grid(scene, "i_arrowR", ["OO....", "OwO...", "OwwO..", "OwwwO.", "OwwwwO", "OwwwO.", "OwwO..", "OwO...", "OO...."], {
+      O,
+      w: 0xffffff,
+    });
+    this.grid(scene, "i_dot", [".OOO.", "OwwwO", "OwwwO", "OwwwO", ".OOO."], { O, w: 0xffffff });
+    // pedais
+    this.grid(
+      scene,
+      "pedal_gas",
+      [
+        ".OOOOOOOOOO.",
+        "OggggggggggO",
+        "OgGGGGGGGGgO",
+        "OggggggggggO",
+        "OgGGGGGGGGgO",
+        "OggggggggggO",
+        "OgGGGGGGGGgO",
+        "OggggggggggO",
+        "OgGGGGGGGGgO",
+        "OggggggggggO",
+        "OgGGGGGGGGgO",
+        "OggggggggggO",
+        "OdddddddddDO",
+        ".OOOOOOOOOO.",
+      ],
+      { O, g: 0x7fdc8c, G: 0x45a95a, d: 0x45a95a, D: 0x2f7a40 }
+    );
+    this.grid(
+      scene,
+      "pedal_brake",
+      [
+        ".OOOOOOOOOO.",
+        "OrrrrrrrrrrO",
+        "OrRRRRRRRRrO",
+        "OrrrrrrrrrrO",
+        "OrRRRRRRRRrO",
+        "OrrrrrrrrrrO",
+        "OrRRRRRRRRrO",
+        "OrrrrrrrrrrO",
+        "OddddddddddO",
+        ".OOOOOOOOOO.",
+      ],
+      { O, r: 0xf0605d, R: 0xc4403f, d: 0xa0302f }
+    );
+  },
+
+  sky(scene) {
+    // sol
+    const [c, g] = this.mk(30, 30);
+    this.C(g, 15, 15, 14, 0xffffff);
+    this.add(scene, "sun_glow", c);
+    const [c2, g2] = this.mk(22, 22);
+    this.C(g2, 11, 11, 10.5, 0xffe27a);
+    this.C(g2, 10, 10, 8, 0xffec9c);
+    this.C(g2, 8, 8, 3, 0xfff8d8);
+    this.add(scene, "sun", c2);
+    // lua/sol do deserto grande
+    // nuvens (textura repetível 200x40)
+    BIOME_ORDER.forEach((bk) => {
+      const B = BIOMES[bk];
+      const [c3, g3] = this.mk(200, 44);
+      const clouds = [
+        [30, 30, 1],
+        [120, 26, 0.8],
+      ];
+      clouds.forEach(([cx, cy, s]) => {
+        const blobs = [
+          [-16, 4, 8],
+          [-6, -2, 11],
+          [8, -6, 12],
+          [20, 0, 9],
+          [28, 6, 6],
+          [0, 6, 9],
+        ];
+        blobs.forEach((b) => this.C(g3, cx + b[0] * s, cy + b[1] * s, b[2] * s + 1, B.cloudShade));
+        blobs.forEach((b) => this.C(g3, cx + b[0] * s, cy + b[1] * s - 1, b[2] * s, B.cloud));
+        // base plana
+        g3.clearRect(cx - 26 * s, cy + 8 * s + 1, 60 * s, 12 * s);
+      });
+      this.add(scene, "clouds_" + bk, c3);
+    });
+  },
+
+  // camadas de fundo repetíveis (320 de largura)
+  silhouettes(scene, B) {
+    const W = 320;
+    // montanhas distantes
+    {
+      const H = 80;
+      const [c, g] = this.mk(W, H);
+      const hl = shade(B.far, 0.25);
+      for (let x = 0; x < W; x++) {
+        const t = (x / W) * Math.PI * 2;
+        let y =
+          B.sil === "mesa"
+            ? 40 + Math.round(Math.sin(t * 2) * 10) - (Math.sin(t * 5 + 1) > 0.55 ? 18 : 0)
+            : 34 + Math.sin(t * 2) * 14 + Math.sin(t * 5 + 1.3) * 7 + Math.sin(t * 9) * 2;
+        y = Math.round(y);
+        this.R(g, x, y, 1, H - y, B.far);
+        this.R(g, x, y, 1, 2, hl);
+        if (B.key === "neve") {
+          // picos nevados
+          const snow = Math.max(0, 46 - y) * 0.6;
+          if (snow > 0) this.R(g, x, y, 1, Math.round(snow), 0xffffff);
+        }
+      }
+      this.add(scene, "far_" + B.key, c);
+    }
+    // camada próxima (árvores / pinheiros / mesas)
+    {
+      const H = 70;
+      const [c, g] = this.mk(W, H);
+      const base = 48;
+      const col = B.near;
+      const hl = shade(col, 0.18);
+      for (let x = 0; x < W; x++) {
+        const t = (x / W) * Math.PI * 2;
+        const y = Math.round(base + Math.sin(t * 3) * 4 + Math.sin(t * 7) * 2);
+        this.R(g, x, y, 1, H - y, col);
+      }
+      if (B.sil === "round") {
+        for (let i = 0; i < 14; i++) {
+          const x = (i * 23 + (i % 3) * 7) % W;
+          const r = 7 + (i % 4) * 2;
+          const y = base - r + 4;
+          [x, x - W, x + W].forEach((xx) => {
+            this.C(g, xx, y, r, col);
+            this.C(g, xx - 2, y - 2, r - 3, hl);
+            this.R(g, xx - 1, y, 2, base - y + 4, shade(col, -0.15));
+          });
+        }
+      } else if (B.sil === "pine") {
+        for (let i = 0; i < 18; i++) {
+          const x = (i * 18 + (i % 3) * 5) % W;
+          const h = 18 + (i % 4) * 6;
+          for (let k = 0; k < h; k++) {
+            const w = Math.round((k / h) * (h * 0.45));
+            [x, x - W, x + W].forEach((xx) => {
+              this.R(g, xx - w, base - h + k + 4, w * 2 + 1, 1, col);
+              if (k < 3) this.R(g, xx - w, base - h + k + 4, w * 2 + 1, 1, 0xffffff);
+            });
+          }
+        }
+      } else {
+        for (let i = 0; i < 5; i++) {
+          const x = (i * 67 + 20) % W;
+          const w = 18 + (i % 3) * 10;
+          const h = 14 + (i % 2) * 12;
+          [x, x - W, x + W].forEach((xx) => {
+            this.R(g, xx - w / 2, base - h, w, h + 4, col);
+            this.R(g, xx - w / 2 - 3, base - 3, w + 6, 4, col);
+            this.R(g, xx - w / 2, base - h, w, 2, hl);
+          });
+        }
+      }
+      this.add(scene, "near_" + B.key, c);
+    }
+  },
+
+  // ---------- UI ----------
+  button(scene, w, h, col) {
+    const key = `btn_${w}x${h}_${col}`;
+    if (scene.textures.exists(key)) return key;
+    const [c, g] = this.mk(w, h + 2);
+    const O = COL.ink;
+    this.RR(g, 0, 0, w, h + 2, O, 2);
+    this.RR(g, 1, 1, w - 2, h - 1, shade(col, -0.25), 1);
+    this.RR(g, 1, 1, w - 2, h - 3, col, 1);
+    this.R(g, 2, 2, w - 4, 1, shade(col, 0.45));
+    this.R(g, 2, 3, 1, Math.max(1, h - 7), shade(col, 0.3));
+    this.add(scene, key, c);
+    return key;
+  },
+  panel(scene, w, h, col = COL.cream, border = COL.ink) {
+    const key = `panel_${w}x${h}_${col}`;
+    if (scene.textures.exists(key)) return key;
+    const [c, g] = this.mk(w, h + 2);
+    this.RR(g, 0, 0, w, h + 2, border, 2);
+    this.RR(g, 1, 1, w - 2, h - 1, shade(col, -0.12), 1);
+    this.RR(g, 1, 1, w - 2, h - 3, col, 1);
+    this.R(g, 3, 2, w - 6, 1, shade(col, 0.6));
+    this.add(scene, key, c);
+    return key;
+  },
+
+  // Letras do logo: texto pixelado com contorno e faixas horizontais
+  logoWord(scene, key, text, cols, size = 16) {
+    const font = `${size}px Silkscreen`;
+    const [mc, mg] = this.mk(10, 10);
+    mg.font = font;
+    const tw = Math.ceil(mg.measureText(text).width) + 2;
+    const th = size + 4;
+    const pad = 3;
+    const W = tw + pad * 2,
+      H = th + pad * 2 + 2;
+    const [c, g] = this.mk(W, H, true);
+    g.font = font;
+    g.textBaseline = "top";
+    g.fillStyle = "#fff";
+    g.fillText(text, pad, pad);
+    // binariza
+    const img = g.getImageData(0, 0, W, H);
+    const mask = new Uint8Array(W * H);
+    let top = H,
+      bottom = 0;
+    for (let i = 0; i < W * H; i++) {
+      mask[i] = img.data[i * 4 + 3] > 110 ? 1 : 0;
+      if (mask[i]) {
+        const y = Math.floor(i / W);
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+    const out = g.createImageData(W, H);
+    const put = (x, y, col) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return;
+      const i = (y * W + x) * 4;
+      out.data[i] = (col >> 16) & 255;
+      out.data[i + 1] = (col >> 8) & 255;
+      out.data[i + 2] = col & 255;
+      out.data[i + 3] = 255;
+    };
+    const m = (x, y) => (x >= 0 && y >= 0 && x < W && y < H ? mask[y * W + x] : 0);
+    // sombra (deslocada 2 para baixo) + contorno
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        let near = false;
+        for (let dy = -1; dy <= 3 && !near; dy++) for (let dx = -1; dx <= 1 && !near; dx++) if (m(x - dx, y - dy)) near = true;
+        if (near) put(x, y, COL.ink);
+      }
+    // preenchimento com faixas
+    const h = Math.max(1, bottom - top + 1);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        if (!m(x, y)) continue;
+        const t = (y - top) / h;
+        let col = t < 0.45 ? cols[0] : t < 0.62 ? cols[1] : cols[2];
+        if (Math.abs(t - 0.5) < 0.5 / h) col = cols[0];
+        put(x, y, col);
+      }
+    g.putImageData(out, 0, 0);
+    this.add(scene, key, c);
+    return { w: W, h: H };
+  },
+};
