@@ -2,8 +2,49 @@
 //  CARGA FRÁGIL — configuração, utilidades e save
 // ============================================================
 
-const GAME_W = 1280;
-const GAME_H = 720;
+// versão das regras/protocolo: os dois jogadores precisam ter a mesma
+const GAME_VERSION = 4;
+
+// Tamanho lógico da tela. Acompanha o formato da janela: deitado (desktop,
+// celular na horizontal) ou em pé (celular na vertical).
+let GAME_W = 1280;
+let GAME_H = 720;
+const Screen = {
+  get portrait() {
+    return GAME_H > GAME_W && GAME_W === 720;
+  },
+  // ampliação do mundo na corrida: em pé, afasta a câmera para dar para ver
+  // o que vem pela frente
+  get zoom() {
+    return this.portrait ? 0.667 : 1;
+  },
+  pick() {
+    const ar = window.innerWidth / Math.max(1, window.innerHeight);
+    let w, h;
+    if (ar < 0.75) {
+      w = 720;
+      h = Math.min(1600, 720 / ar);
+    } else if (ar < 1.61) {
+      w = 1160;
+      h = 1160 / ar;
+    } else {
+      h = 720;
+      w = Math.min(1680, 720 * ar);
+    }
+    return [Math.round(w), Math.round(h)];
+  },
+  // devolve true se o formato mudou
+  apply() {
+    const [w, h] = this.pick();
+    if (Math.abs(w - GAME_W) < 12 && Math.abs(h - GAME_H) < 12) return false;
+    GAME_W = w;
+    GAME_H = h;
+    return true;
+  },
+};
+Screen.apply();
+
+const LIVES = 3;
 const PX = 4; // 1 pixel de arte = 4 pixels de tela
 const FONT = '"Silkscreen", "Courier New", monospace';
 
@@ -87,17 +128,19 @@ function fmtTime(s) {
 }
 
 // ---------- mundos ----------
+// amp: altura das colinas (começo, fim) | maxSlope: inclinação máxima
+// ramp: tamanho dos saltos | bump: calombos extras perto do fim
 const BIOMES = {
   campo: {
     key: "campo",
     name: "Campo Florido",
-    seed: 7,
     length: 9000,
-    amp: [40, 135],
+    amp: [60, 138],
     friction: 1,
-    slopeK: 2.6,
-    ramp: 0.6,
-    par: 27,
+    maxSlope: 0.54,
+    ramp: 0.8,
+    bump: 12,
+    par: 31,
     sky: [0x5ec6f2, 0xb5ecfc],
     sun: 0xffe27a,
     sunGlow: 0xfff3b8,
@@ -124,13 +167,13 @@ const BIOMES = {
   neve: {
     key: "neve",
     name: "Pico Nevado",
-    seed: 21,
     length: 10500,
-    amp: [55, 165],
+    amp: [75, 180],
     friction: 0.6,
-    slopeK: 3.4,
-    ramp: 0.85,
-    par: 39,
+    maxSlope: 0.485,
+    ramp: 1,
+    bump: 17,
+    par: 36,
     sky: [0x78c3ea, 0xd6f3fd],
     sun: 0xfff6d0,
     sunGlow: 0xffffff,
@@ -157,13 +200,13 @@ const BIOMES = {
   deserto: {
     key: "deserto",
     name: "Dunas do Sol",
-    seed: 33,
     length: 12000,
-    amp: [65, 195],
-    friction: 0.85,
-    slopeK: 2.9,
-    ramp: 1,
-    par: 38,
+    amp: [100, 245],
+    friction: 0.92,
+    maxSlope: 0.79,
+    ramp: 1.35,
+    bump: 28,
+    par: 44,
     sky: [0xf48d6c, 0xffd69c],
     sun: 0xfff0a0,
     sunGlow: 0xffd2a0,
@@ -197,27 +240,40 @@ const CARGOS = {
   eggs: { w: 48, h: 32, bits: [0xfff3e0, 0xffd75e, 0xc98a4b] },
 };
 
+// Garagem: cada item troca o carrinho E o motorista. É só aparência: a física
+// (peso, tamanho, motor) é a mesma para todos e fica em TRUCK e DRIVE.
+// As chaves são as cores antigas, para quem já comprou não perder nada.
 const TRUCK_COLORS = [
-  { key: "rosa", name: "Rosa Chiclete", body: 0xf78fa7, dark: 0xd8668a, light: 0xffc4d2, price: 0 },
-  { key: "azul", name: "Azul Picolé", body: 0x6ec3f0, dark: 0x3f8fc6, light: 0xb9e8ff, price: 30 },
-  { key: "verde", name: "Verde Menta", body: 0x7fdc8c, dark: 0x45a95a, light: 0xc6f5cb, price: 60 },
-  { key: "amarelo", name: "Amarelo Pudim", body: 0xffd75e, dark: 0xe0a838, light: 0xfff0b0, price: 100 },
-  { key: "roxo", name: "Roxo Uva", body: 0xb18cf0, dark: 0x7d5cc4, light: 0xdccbff, price: 150 },
-  { key: "laranja", name: "Laranja Sorvete", body: 0xffa463, dark: 0xe07a3a, light: 0xffd2ad, price: 220 },
+  { key: "rosa", name: "Fofomóvel", model: "classico", pet: "gato", driver: "Mingau, o gato", body: 0xf78fa7, dark: 0xd8668a, light: 0xffc4d2, hub: [0xe6e8f2, 0xa9adc4], price: 0 },
+  { key: "azul", name: "Sorveteria Polar", model: "sorvete", pet: "pinguim", driver: "Picolé, o pinguim", body: 0x6ec3f0, dark: 0x3f8fc6, light: 0xb9e8ff, hub: [0xffffff, 0xff9fbf], price: 30 },
+  { key: "verde", name: "Jipe do Brejo", model: "jipe", pet: "sapo", driver: "Brejeiro, o sapo", body: 0x7fbf5a, dark: 0x4c8a3c, light: 0xb9e58e, hub: [0x8a849c, 0x5d5670], price: 60 },
+  { key: "amarelo", name: "Táxi Caramelo", model: "taxi", pet: "cachorro", driver: "Caramelo, o vira-lata", body: 0xffd75e, dark: 0xe0a838, light: 0xfff0b0, hub: [0xffffff, 0x8a849c], price: 100 },
+  { key: "roxo", name: "Bólido Uva", model: "corrida", pet: "coelho", driver: "Pipoca, a coelha", body: 0xa27bec, dark: 0x7450bd, light: 0xd6c2ff, hub: [0xffe27a, 0xe0a838], price: 150 },
+  { key: "laranja", name: "Buggy das Dunas", model: "buggy", pet: "raposa", driver: "Faísca, a raposa", body: 0xff9a4d, dark: 0xd96a2b, light: 0xffcf9f, hub: [0xffb066, 0xd96a2b], price: 220 },
 ];
+// tela de arte do caminhão e ponto dela que corresponde ao centro do chassi
+const TRUCK_ART = { w: 40, h: 24, ox: 20, oy: 20 };
+// cabeça do motorista: 4 linhas para orelhas/chapéu + 9 de rosto
+const PET_ART = { w: 12, h: 13, oy: 8.5 / 13 };
 const truckColor = (key) => TRUCK_COLORS.find((c) => c.key === key) || TRUCK_COLORS[0];
 
 // ---------- física do caminhão ----------
 const DRIVE = {
   accel: 0.045, // ganho de rotação por passo (na prática, o torque do motor)
-  maxSpin: 0.56, // rotação máxima (rad/passo)
-  slip: 0.14, // patinagem máxima da roda sobre o chão (controle de tração)
-  reverseSpin: 0.18,
+  // a roda gira só isto a mais que o chão. É aderência, não limite: a
+  // velocidade cresce enquanto o jogador segurar
+  slip: 0.14,
+  // resistência do ar: normal até dragFrom e some até dragTo (px/passo), para
+  // a velocidade não ter teto enquanto o clique estiver segurado
+  drag: 0.01,
+  dragFrom: 6,
+  dragTo: 12,
   airTorque: 0.0026, // controle de inclinação no ar
   airMax: 0.085,
   wheelieTorque: 0.0007, // empinada leve ao acelerar no chão
-  brake: 0.86,
-  crackImpact: 5.8, // impacto (px/passo) a partir do qual a carga racha
+  brake: 0.93, // soltou o clique: a roda freia aos poucos
+  brakeMin: 0.009,
+  crackImpact: 4.4, // impacto (px/passo) a partir do qual a carga racha
 };
 
 // ---------- save (localStorage) ----------
@@ -227,7 +283,7 @@ const Save = {
   defaults() {
     return {
       coins: 0,
-      best: {},
+      best2: {}, // recordes nas pistas sorteadas ("best" era das pistas fixas)
       stars: {},
       unlocked: 1,
       color: "rosa",

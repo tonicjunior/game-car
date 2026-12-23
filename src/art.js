@@ -54,9 +54,12 @@ const Art = {
   // ----------------------------------------------------------
   generate(scene) {
     const O = COL.ink;
-    this.wheel(scene);
-    TRUCK_COLORS.forEach((tc) => this.truck(scene, "truck_" + tc.key, tc));
-    this.cats(scene);
+    this.pets(scene);
+    TRUCK_COLORS.forEach((tc) => {
+      this.wheel(scene, tc);
+      this.truck(scene, "truck_" + tc.key, tc);
+      this.ride(scene, tc);
+    });
     this.cargos(scene);
     this.coin(scene);
     this.flags(scene);
@@ -80,10 +83,10 @@ const Art = {
       A.create({ key: "smoke_puff", frames: [{ key: "p_smoke" }], frameRate: 1 });
   },
 
-  wheel(scene) {
+  wheel(scene, tc) {
     this.grid(
       scene,
-      "wheel",
+      "wheel_" + tc.key,
       [
         "..OOOOO..",
         ".OTTLTTO.",
@@ -95,12 +98,14 @@ const Art = {
         ".OTTLTTO.",
         "..OOOOO..",
       ],
-      { O: COL.ink, T: 0x4e4558, L: 0x7a6f88, h: 0xe6e8f2, H: 0xa9adc4, c: COL.ink }
+      { O: COL.ink, T: 0x4e4558, L: 0x7a6f88, h: tc.hub[0], H: tc.hub[1], c: COL.ink }
     );
   },
 
-  // caminhão de entregas, virado para a direita. 34x17 arte.
-  // origem de projeto (0,0) do mundo = arte (17,14)
+  // Caminhão de entregas, virado para a direita. As coordenadas são as da
+  // carroceria (34x17); a tela tem uma sobra em volta para os enfeites.
+  // Caçamba, grade e cabine ficam sempre no mesmo lugar, porque são elas que
+  // correspondem aos corpos de colisão: os modelos só mudam a decoração.
   truck(scene, key, tc) {
     const O = COL.ink,
       B = tc.body,
@@ -110,43 +115,31 @@ const Art = {
       G = 0xbff0ff,
       Y = 0xffe27a,
       K = 0x8a8fa8;
-    const [c, g] = this.mk(34, 17);
-    const R = (x, y, w, h, col) => this.R(g, x, y, w, h, col);
+    const [c, g] = this.mk(TRUCK_ART.w, TRUCK_ART.h);
+    const R = (x, y, w, h, col) => this.R(g, x + 3, y + 6, w, h, col);
+    const C = (x, y, r, col) => this.C(g, x + 3, y + 6, r, col);
     // chassi
     R(1, 11, 33, 6, O);
     R(0, 12, 34, 4, O);
     R(1, 12, 32, 4, B);
     R(1, 12, 32, 1, L);
     R(1, 15, 32, 1, D);
-    R(3, 13, 16, 1, W); // faixa lateral
-    R(5, 14, 12, 1, D);
     // grade traseira
     R(0, 7, 4, 5, O);
     R(1, 8, 2, 4, B);
     R(1, 8, 2, 1, L);
-    R(0, 12, 1, 3, K); // para-choque traseiro
     // cabine
     R(20, 7, 14, 5, O);
     R(21, 8, 12, 4, B);
     R(21, 8, 12, 1, L);
-    R(26, 8, 1, 4, D); // porta
-    R(24, 10, 2, 1, D); // maçaneta
-    // coraçãozinho na porta
-    R(28, 9, 1, 1, W);
-    R(30, 9, 1, 1, W);
-    R(28, 10, 3, 1, W);
-    R(29, 11, 1, 1, W);
     // grade frontal da caçamba
     R(19, 2, 3, 6, O);
     R(20, 3, 1, 4, L);
-    R(19, 4, 1, 1, O);
     // para-brisa
     R(30, 2, 4, 6, O);
     R(31, 3, 2, 4, G);
     R(31, 3, 1, 2, W);
-    // farol e para-choque
-    R(33, 12, 1, 2, Y);
-    R(33, 14, 1, 2, K);
+    this.models[tc.model]({ R, C, O, B, D, L, W, G, Y, K });
     // arcos das rodas (sombra)
     [7, 27].forEach((wx) => {
       R(wx - 4, 15, 9, 2, O);
@@ -165,38 +158,352 @@ const Art = {
     this.add(scene, key + "_ico", c2);
   },
 
-  cats(scene) {
-    const pal = {
-      O: COL.ink,
-      F: 0xffb066,
-      f: 0xffe0b8,
-      E: COL.ink,
-      P: 0xff8fa3,
-      W: 0xffffff,
-      S: 0x7fd3ff,
-      I: 0xff9fbf,
-    };
-    const base = [
-      ".O......O.",
-      "OIO....OIO",
-      "OFFOOOOFFO",
-      "OFFFFFFFFO",
-      "OFEFFFFEFO",
-      "OFEFFFFEFO",
-      "OPFFffFFPO",
-      ".OFFFFFFO.",
-      "..OOOOOO..",
-    ];
-    const v = (rows, edits) => {
-      const r = rows.slice();
-      Object.keys(edits).forEach((k) => (r[k] = edits[k]));
-      return r;
-    };
-    this.grid(scene, "cat_n", base, pal);
-    this.grid(scene, "cat_h", v(base, { 4: "OEFEFFEFEO", 5: "OFFFFFFFFO", 6: "OPFfEEfFPO" }), pal);
-    this.grid(scene, "cat_s", v(base, { 3: "OFWWFFWWFS", 4: "OFWEFFWEFS", 5: "OFFFFFFFFO", 6: "OPFFEEFFPO" }), pal);
-    this.grid(scene, "cat_x", v(base, { 4: "OEFEFFEFEO", 5: "OFEFFFFEFO", 6: "OPFFEEFFPO" }), pal);
-    this.grid(scene, "cat_b", v(base, { 4: "OFFFFFFFFO", 5: "OEEEFFEEEO", 6: "OPFfffFFPO" }), pal); // piscando
+  models: {
+    classico({ R, D, W, Y, K }) {
+      R(3, 13, 16, 1, W); // faixa lateral
+      R(5, 14, 12, 1, D);
+      R(26, 8, 1, 4, D); // porta
+      R(24, 10, 2, 1, D); // maçaneta
+      R(28, 9, 1, 1, W); // coraçãozinho
+      R(30, 9, 1, 1, W);
+      R(28, 10, 3, 1, W);
+      R(29, 11, 1, 1, W);
+      R(0, 12, 1, 3, K);
+      R(33, 12, 1, 2, Y);
+      R(33, 14, 1, 2, K);
+    },
+    sorvete({ R, C, O, W, Y, K }) {
+      // cobertura escorrendo pela lateral
+      R(1, 12, 32, 1, W);
+      for (let x = 1; x < 33; x += 4) {
+        R(x, 13, 2, 1, W);
+        if (x % 8 === 1) R(x, 14, 1, 1, W);
+      }
+      // granulado
+      [[4, 14, 0xff7f9d], [9, 14, 0xffd75e], [15, 13, 0xff7f9d], [19, 14, 0xffd75e]].forEach(([x, y, col]) => R(x, y, 1, 1, col));
+      // toldo listrado na cabine
+      for (let x = 21; x < 33; x++) R(x, 8, 1, 2, x % 4 < 2 ? 0xff9fbf : W);
+      R(21, 10, 12, 1, 0xd8668a);
+      // casquinha gigante em cima da grade
+      R(18, 0, 5, 3, O);
+      R(19, 0, 3, 2, 0xe0a860);
+      R(20, 2, 1, 1, 0xe0a860);
+      C(20.5, -2.5, 3.2, O);
+      C(20.5, -2.5, 2.3, 0xff9fbf);
+      R(19, -4, 1, 1, W);
+      R(20, -6, 1, 1, 0xe8364f);
+      R(33, 12, 1, 2, Y);
+      R(0, 13, 1, 2, K);
+    },
+    jipe({ R, C, O, B, D, L, W, Y }) {
+      // para-lamas pretos e quadrados
+      [7, 27].forEach((x) => {
+        R(x - 5, 13, 11, 2, O);
+        R(x - 4, 13, 9, 1, 0x6a6078);
+      });
+      // estepe na traseira
+      C(-0.5, 9.5, 2.8, O);
+      C(-0.5, 9.5, 1.4, 0x8a849c);
+      // manchas de lama e estrela
+      [[14, 14], [16, 15], [22, 14], [20, 13]].forEach(([x, y]) => R(x, y, 1, 1, 0x8a6244));
+      R(16, 12, 1, 3, W);
+      R(15, 13, 3, 1, W);
+      R(26, 8, 1, 4, D);
+      R(23, 10, 2, 1, D);
+      R(29, 9, 3, 1, D); // respiros do capô
+      R(29, 11, 3, 1, D);
+      // farol de milha no para-brisa e guincho
+      R(30, 0, 4, 3, O);
+      R(31, 1, 2, 1, Y);
+      R(33, 12, 1, 2, Y);
+      R(33, 14, 3, 2, O);
+      R(34, 14, 1, 1, 0xb9b4c7);
+    },
+    taxi({ R, O, D, W, Y, K }) {
+      // faixa xadrez
+      for (let x = 1; x < 33; x++) {
+        R(x, 13, 1, 1, x % 2 ? O : W);
+        R(x, 14, 1, 1, x % 2 ? W : O);
+      }
+      R(26, 8, 1, 4, D);
+      R(24, 10, 2, 1, D);
+      R(28, 9, 4, 2, O); // plaquinha da porta
+      R(29, 9, 2, 1, W);
+      // luminoso
+      R(16, -2, 8, 5, O);
+      R(17, -1, 6, 3, 0xfff6e9);
+      R(17, -1, 6, 1, W);
+      R(18, 0, 1, 2, O);
+      R(20, 0, 1, 2, O);
+      R(22, 0, 1, 2, O);
+      // cromados
+      R(0, 13, 1, 3, K);
+      R(33, 12, 1, 2, W);
+      R(33, 14, 2, 2, K);
+    },
+    corrida({ R, C, O, D, L, W, Y }) {
+      // aerofólio
+      R(1, 4, 2, 4, O);
+      R(-3, 1, 7, 4, O);
+      R(-2, 2, 5, 1, L);
+      R(-2, 3, 5, 1, D);
+      // chamas saindo da frente
+      [[23, 12, 10], [21, 13, 12], [18, 14, 9]].forEach(([x, y, w], i) => {
+        R(x, y, w, 1, [0xffd75e, 0xff9a3d, 0xf0605d][i]);
+      });
+      R(15, 13, 3, 1, 0xffd75e);
+      R(12, 14, 3, 1, 0xff9a3d);
+      R(19, 12, 2, 1, 0xff9a3d);
+      // número
+      C(25.5, 9.8, 2.4, W);
+      R(25, 9, 1, 2, O);
+      // escapamentos cromados
+      R(-2, 13, 4, 3, O);
+      R(-2, 14, 3, 1, 0xd8dbe8);
+      // bico baixo
+      R(33, 12, 3, 4, O);
+      R(33, 13, 2, 1, Y);
+      R(33, 14, 2, 1, D);
+    },
+    buggy({ R, O, B, D, L, W, Y }) {
+      // vãos da carroceria: dá para ver os tubos
+      R(12, 13, 9, 2, O);
+      for (let i = 0; i < 3; i++) R(13 + i * 3, 13, 1, 2, L);
+      R(22, 9, 5, 2, O);
+      R(24, 9, 1, 2, L);
+      // santantônio por cima do motorista
+      R(19, -4, 3, 8, O);
+      R(20, -3, 1, 7, D);
+      R(19, -4, 15, 3, O);
+      R(20, -3, 13, 1, B);
+      R(31, -4, 3, 8, O);
+      R(32, -3, 1, 7, D);
+      // antena com bandeirinha
+      R(1, -5, 1, 13, O);
+      R(-3, -6, 5, 4, O);
+      R(-2, -5, 3, 2, 0xf0605d);
+      R(29, 9, 3, 2, W); // número
+      R(30, 9, 1, 2, O);
+      // faróis redondos
+      R(33, 9, 3, 4, O);
+      R(33, 10, 2, 2, Y);
+      R(33, 14, 2, 2, O);
+    },
+  },
+
+  // carrinho completo numa imagem só (lobby e sorteio)
+  ride(scene, tc) {
+    const A = TRUCK_ART;
+    const img = (k) => scene.textures.get(k).getSourceImage();
+    const [c, g] = this.mk(A.w, 29);
+    g.drawImage(img("pet_" + tc.pet + "_h"), A.ox + 9 - PET_ART.w / 2, 2);
+    g.drawImage(img("truck_" + tc.key), 0, 0);
+    [-10, 10].forEach((x) => g.drawImage(img("wheel_" + tc.key), Math.round(A.ox + x - 4.5), A.oy - 1));
+    this.add(scene, "ride_" + tc.key, c);
+  },
+
+  // Motoristas: o rosto base não tem olhos; as expressões são desenhadas por
+  // cima, iguais para todos. n=normal h=feliz s=susto x=batida b=piscando
+  PETS: {
+    gato: {
+      pal: { F: 0xffb066, f: 0xffe0b8, I: 0xff9fbf },
+      rows: [
+        "............",
+        "............",
+        "............",
+        "............",
+        "..O......O..",
+        ".OIO....OIO.",
+        ".OFFOOOOFFO.",
+        ".OFFFFFFFFO.",
+        ".OFFFFFFFFO.",
+        ".OFFFFFFFFO.",
+        ".OPFFffFFPO.",
+        "..OFFFFFFO..",
+        "...OOOOOO...",
+      ],
+    },
+    pinguim: {
+      pal: { F: 0x46557c, R: 0xf0605d, Y: 0xffa63d },
+      beak: true,
+      rows: [
+        "............",
+        "............",
+        "....OOOO....",
+        "...OWRWRO...",
+        "...ORWRWO...",
+        "..OOOOOOOO..",
+        ".OFFFFFFFFO.",
+        ".OFWWFFWWFO.",
+        ".OWWWWWWWWO.",
+        ".OWWWWWWWWO.",
+        ".OPWWYYWWPO.",
+        "..OWWYYWWO..",
+        "...OOOOOO...",
+      ],
+    },
+    sapo: {
+      pal: { F: 0x8fdc62, f: 0xe3f7b0 },
+      eyeY: -2,
+      wide: true,
+      rows: [
+        "............",
+        "............",
+        "............",
+        "..OO....OO..",
+        ".OWWO..OWWO.",
+        ".OWWWOOWWWO.",
+        ".OWWWFFWWWO.",
+        ".OFFFFFFFFO.",
+        ".OFFFFFFFFO.",
+        ".OPffffffPO.",
+        ".OffffffffO.",
+        "..OffffffO..",
+        "...OOOOOO...",
+      ],
+    },
+    cachorro: {
+      pal: { F: 0xe9a85c, f: 0xfff1dc, D: 0x9a5f33, y: 0xffd75e, Y: 0xe0a838 },
+      nose: true,
+      rows: [
+        "............",
+        "............",
+        "...OOOOOO...",
+        "..OyyyyyyO..",
+        "..OYYYYYYOO.",
+        ".OOOOOOOOOOO",
+        "ODDFFFFFFDDO",
+        "ODDFFFFFFDDO",
+        "ODDFFFFFFDDO",
+        "ODOFFffFFODO",
+        ".OPFffffFPO.",
+        "..OFffffFO..",
+        "...OOOOOO...",
+      ],
+    },
+    coelho: {
+      pal: { F: 0xfaf3ff, f: 0xffe3ee, I: 0xff9fbf },
+      nose: true,
+      rows: [
+        "..OO....OO..",
+        ".OFIO..OIFO.",
+        ".OFIO..OIFO.",
+        ".OFIO..OIFO.",
+        ".OFIO..OIFO.",
+        "..OFFOOFFO..",
+        ".OFFFFFFFFO.",
+        ".OFFFFFFFFO.",
+        ".OFFFFFFFFO.",
+        ".OFFFFFFFFO.",
+        ".OPFffffFPO.",
+        "..OFFFFFFO..",
+        "...OOOOOO...",
+      ],
+    },
+    raposa: {
+      pal: { F: 0xf0763a, D: 0x6b3a35 },
+      nose: true,
+      rows: [
+        "............",
+        "............",
+        ".O........O.",
+        ".ODO....ODO.",
+        ".ODFO..OFDO.",
+        ".OFFFOOFFFO.",
+        ".OFFFFFFFFO.",
+        ".OFFFFFFFFO.",
+        ".OFFFFFFFFO.",
+        ".OWFFFFFFWO.",
+        ".OWWWWWWWWO.",
+        "..OWWWWWWO..",
+        "...OOOOOO...",
+      ],
+    },
+  },
+
+  pets(scene) {
+    const E = COL.ink,
+      W = 0xffffff;
+    Object.keys(this.PETS).forEach((k) => {
+      const P = this.PETS[k];
+      const pal = Object.assign({ O: E, W, P: 0xff8fa3 }, P.pal);
+      const ey = 8 + (P.eyeY || 0);
+      ["n", "h", "s", "x", "b"].forEach((f) => {
+        const key = `pet_${k}_${f}`;
+        const g = this.grid(scene, key, P.rows, pal).getContext("2d");
+        const px = (x, y, w, h, col) => this.R(g, x, y, w, h, col);
+        [3, 8].forEach((x) => {
+          if (f === "n") px(x, ey, 1, 2, E);
+          else if (f === "h") {
+            px(x, ey, 1, 1, E);
+            px(x - 1, ey + 1, 1, 1, E);
+            px(x + 1, ey + 1, 1, 1, E);
+          } else if (f === "s") {
+            px(x - 1, ey - 1, 3, 3, W);
+            px(x, ey, 1, 1, E);
+          } else if (f === "x") {
+            px(x - 1, ey - 1, 1, 1, E);
+            px(x + 1, ey - 1, 1, 1, E);
+            px(x, ey, 1, 1, E);
+            px(x - 1, ey + 1, 1, 1, E);
+            px(x + 1, ey + 1, 1, 1, E);
+          } else px(x - 1, ey, 3, 1, E);
+        });
+        if (P.nose) px(5, 9, 2, 1, E);
+        // boca aberta quando feliz, assustado ou batido
+        if (P.wide) px(f === "s" ? 5 : 3, 10, f === "s" ? 2 : 6, 1, E);
+        else if (!P.beak && f !== "n" && f !== "b") px(5, P.nose ? 11 : 10, 2, 1, P.nose ? 0xe0607d : E);
+        this.add(scene, key, g.canvas);
+      });
+    });
+  },
+
+  // miniatura de um mundo (cartões das fases e sorteio)
+  worldPreview(scene, B) {
+    const color = Save.get("color");
+    const key = "prev_" + B.key + "_" + color;
+    if (scene.textures.exists(key)) return key;
+    const src = (k) => scene.textures.get(k).getSourceImage();
+    const [c, g] = this.mk(72, 40);
+    for (let y = 0; y < 40; y++) this.R(g, 0, y, 72, 1, mixColor(B.sky[0], B.sky[1], y / 40));
+    this.C(g, 56, 9, 5, B.sun);
+    g.drawImage(src("far_" + B.key), 0, 0, 160, 80, 0, 6, 72, 36);
+    g.drawImage(src("near_" + B.key), 40, 0, 160, 70, 0, 14, 72, 32);
+    for (let x = 0; x < 72; x++) {
+      const t = Math.round(30 + Math.sin(x / 7) * 2.5);
+      this.R(g, x, t, 1, 40 - t, B.dirt);
+      this.R(g, x, t, 1, 2, B.top);
+      this.R(g, x, t, 1, 1, B.topLight);
+      this.R(g, x, t + 2, 1, (x >> 1) % 2 ? 1 : 0, B.topDark);
+      this.R(g, x, t + 7, 1, 1, B.dirtDark);
+    }
+    g.drawImage(src("ride_" + color), 14, 15, 20, 14.5);
+    this.add(scene, key, c);
+    return key;
+  },
+
+  // mapa da pista sorteada: o relevo de verdade, espremido na horizontal
+  trackMap(scene, B, tr, w = 150, h = 34) {
+    const [c, g] = this.mk(w, h);
+    for (let y = 0; y < h; y++) this.R(g, 0, y, w, 1, mixColor(B.sky[0], B.sky[1], y / h));
+    const ys = [];
+    for (let i = 0; i < w; i++) ys.push(Track.heightAt(tr.pts, (i / (w - 8)) * B.length));
+    const lo = Math.min(...ys),
+      hi = Math.max(...ys);
+    const top = ys.map((y) => Math.round(lerp(11, h - 6, (y - lo) / Math.max(1, hi - lo))));
+    top.forEach((t, x) => {
+      this.R(g, x, t, 1, h - t, B.dirt);
+      this.R(g, x, t, 1, 2, B.top);
+      this.R(g, x, t, 1, 1, B.topLight);
+    });
+    tr.checkpointXs.forEach((cx) => {
+      const x = Math.round((cx / B.length) * (w - 8));
+      this.R(g, x, top[x] - 7, 1, 7, COL.ink);
+      this.R(g, x + 1, top[x] - 7, 3, 3, COL.red);
+    });
+    g.drawImage(scene.textures.get("i_house").getSourceImage(), w - 8, top[w - 5] - 7);
+    this.add(scene, "track_map", c);
+    return { key: "track_map", top, w, h, style: tr.style };
   },
 
   cargos(scene) {
@@ -553,6 +860,10 @@ const Art = {
     this.grid(scene, "p_star", ["..y..", ".yyy.", "yyyyy", ".yyy.", ".y.y."], { y: 0xffffff });
     this.grid(scene, "p_sweat", [".s.", "sss", "sWs", ".s."], { s: 0x7fd3ff, W: 0xffffff });
     this.grid(scene, "p_bang", ["OOO", "OyO", "OyO", "OyO", "OOO", "OyO", "OOO"], { O: COL.ink, y: 0xffd75e });
+    this.grid(scene, "p_warn", ["...OOO...", "..OyyyO..", "..OyOyO..", ".OyyOyyO.", ".OyyOyyO.", "OyyyyyyyO", "OyyyOyyyO", "OOOOOOOOO"], {
+      O: COL.ink,
+      y: 0xffd75e,
+    });
     this.grid(scene, "p_speed", ["wwwwwwwwwwww"], { w: 0xffffff });
   },
 
@@ -630,45 +941,6 @@ const Art = {
       w: 0xffffff,
     });
     this.grid(scene, "i_dot", [".OOO.", "OwwwO", "OwwwO", "OwwwO", ".OOO."], { O, w: 0xffffff });
-    // pedais
-    this.grid(
-      scene,
-      "pedal_gas",
-      [
-        ".OOOOOOOOOO.",
-        "OggggggggggO",
-        "OgGGGGGGGGgO",
-        "OggggggggggO",
-        "OgGGGGGGGGgO",
-        "OggggggggggO",
-        "OgGGGGGGGGgO",
-        "OggggggggggO",
-        "OgGGGGGGGGgO",
-        "OggggggggggO",
-        "OgGGGGGGGGgO",
-        "OggggggggggO",
-        "OdddddddddDO",
-        ".OOOOOOOOOO.",
-      ],
-      { O, g: 0x7fdc8c, G: 0x45a95a, d: 0x45a95a, D: 0x2f7a40 }
-    );
-    this.grid(
-      scene,
-      "pedal_brake",
-      [
-        ".OOOOOOOOOO.",
-        "OrrrrrrrrrrO",
-        "OrRRRRRRRRrO",
-        "OrrrrrrrrrrO",
-        "OrRRRRRRRRrO",
-        "OrrrrrrrrrrO",
-        "OrRRRRRRRRrO",
-        "OrrrrrrrrrrO",
-        "OddddddddddO",
-        ".OOOOOOOOOO.",
-      ],
-      { O, r: 0xf0605d, R: 0xc4403f, d: 0xa0302f }
-    );
   },
 
   sky(scene) {

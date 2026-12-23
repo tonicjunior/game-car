@@ -17,14 +17,15 @@ const TRUCK = {
 class TruckView {
   constructor(scene, colorKey, cargoKey, depth = 18, alpha = 1) {
     this.scene = scene;
-    this.head = scene.add.image(0, 0, "cat_n").setScale(PX).setDepth(depth);
+    this.pet = truckColor(colorKey).pet;
+    this.head = scene.add.image(0, 0, `pet_${this.pet}_n`).setOrigin(0.5, PET_ART.oy).setScale(PX).setDepth(depth);
     this.body = scene.add
       .image(0, 0, "truck_" + colorKey)
-      .setOrigin(17 / 34, 14 / 17)
+      .setOrigin(TRUCK_ART.ox / TRUCK_ART.w, TRUCK_ART.oy / TRUCK_ART.h)
       .setScale(PX)
       .setDepth(depth + 1);
     this.cargo = cargoKey ? scene.add.image(0, 0, "cargo_" + cargoKey).setScale(PX).setDepth(depth + 0.5) : null;
-    this.wheels = [0, 1].map(() => scene.add.image(0, 0, "wheel").setScale(PX).setDepth(depth + 2));
+    this.wheels = [0, 1].map(() => scene.add.image(0, 0, "wheel_" + colorKey).setScale(PX).setDepth(depth + 2));
     this.all = [this.head, this.body, this.wheels[0], this.wheels[1]];
     if (this.cargo) this.all.push(this.cargo);
     this.all.forEach((o) => o.setAlpha(alpha));
@@ -35,7 +36,7 @@ class TruckView {
   setFace(f) {
     if (f !== this.face) {
       this.face = f;
-      this.head.setTexture("cat_" + f);
+      this.head.setTexture(`pet_${this.pet}_${f}`);
     }
   }
   // pose a partir do centro de projeto (x,y,a)
@@ -168,10 +169,13 @@ class Truck {
   }
 
   // chamado antes de cada passo de física
-  drive(gas, brake, enabled) {
+  drive(gas, enabled) {
     const M = this.M,
       D = DRIVE;
     const air = !this.isGrounded;
+    const fast = clamp((this.speed - D.dragFrom) / (D.dragTo - D.dragFrom), 0, 1);
+    const drag = gas && enabled ? D.drag * (1 - fast) : D.drag;
+    [this.body, ...this.wheels, this.cargo].forEach((b) => (b.frictionAir = drag));
     if (!enabled) {
       this.wheels.forEach((w) => M.Body.setAngularVelocity(w, w.angularVelocity * 0.9));
       return;
@@ -180,21 +184,19 @@ class Truck {
       // controle de tração: a roda gira só um pouco mais rápido que o chão
       const a = this.body.angle;
       const vt = (this.body.velocity.x * Math.cos(a) + this.body.velocity.y * Math.sin(a)) / TRUCK.wheelR;
-      const target = air ? D.maxSpin : Math.min(D.maxSpin, Math.max(0, vt) + D.slip);
-      this.wheels.forEach((w) => M.Body.setAngularVelocity(w, Math.min(target, Math.max(w.angularVelocity, 0) + D.accel)));
+      const target = Math.max(0, vt) + D.slip;
+      this.wheels.forEach((w) => M.Body.setAngularVelocity(w, Math.min(Math.max(target, w.angularVelocity * 0.98), Math.max(w.angularVelocity, 0) + D.accel)));
       const av = this.body.angularVelocity;
       if (air) M.Body.setAngularVelocity(this.body, Math.max(-D.airMax, av - D.airTorque));
       else M.Body.setAngularVelocity(this.body, av - D.wheelieTorque);
-    } else if (brake) {
-      this.wheels.forEach((w) => {
-        let v = w.angularVelocity;
-        v = v > 0.03 ? v * D.brake : Math.max(-D.reverseSpin, v - D.accel * 0.6);
-        M.Body.setAngularVelocity(w, v);
-      });
-      const av = this.body.angularVelocity;
-      if (air) M.Body.setAngularVelocity(this.body, Math.min(D.airMax, av + D.airTorque));
     } else {
-      this.wheels.forEach((w) => M.Body.setAngularVelocity(w, w.angularVelocity * 0.992));
+      // soltou: freia no chão e baixa a frente no ar
+      // (brakeMin trava de vez a roda lenta, senão ela desce ladeira sozinha)
+      this.wheels.forEach((w) => {
+        const v = w.angularVelocity;
+        M.Body.setAngularVelocity(w, Math.sign(v) * Math.max(0, Math.abs(v) * D.brake - D.brakeMin));
+      });
+      if (air) M.Body.setAngularVelocity(this.body, Math.min(D.airMax, this.body.angularVelocity + D.airTorque));
     }
   }
 
@@ -248,6 +250,15 @@ class Truck {
       y: r(o[1]),
       a: ra(this.body.angle),
       w: ra(this.wheels[0].angle),
+      w2: ra(this.wheels[1].angle),
+      wx: r(this.wheels[0].position.x),
+      wy: r(this.wheels[0].position.y),
+      vx: r(this.wheels[1].position.x),
+      vy: r(this.wheels[1].position.y),
+      f: this.view.face,
+      g: (this.grounded[0] ? 1 : 0) + (this.grounded[1] ? 2 : 0),
+      k: this.view.cargo.visible ? 1 : 0,
+      kt: this.view.cargo.texture.key,
       cx: r(this.cargo.position.x),
       cy: r(this.cargo.position.y),
       ca: ra(this.cargo.angle),
@@ -278,50 +289,81 @@ class Truck {
   }
 }
 
-// Oponente (multiplayer) ou fantasma do recorde: só visual, interpolado
+// Oponente (multiplayer) ou fantasma do recorde: só visual.
+// O rival é desenhado um pouquinho no passado (DELAY), sempre entre dois
+// estados reais que ele mandou. Assim as rodas giram e copiam o chão, a
+// suspensão mexe e a carga balança igual na tela dele.
 class RemoteTruck {
   constructor(scene, colorKey, cargoKey, name, alpha = 1) {
     this.scene = scene;
     this.view = new TruckView(scene, colorKey, cargoKey, 12, alpha);
-    this.target = null;
     this.cur = null;
-    this.wheelAng = 0;
+    this.buf = [];
+    this.clock = null;
+    this.speed = 0;
+    this.lastX = null;
     this.tag = name
       ? UI.text(scene, 0, 0, name, 16, alpha < 1 ? "#e9e4f5" : "#b9e8ff", { depth: 40 }).setAlpha(alpha < 1 ? 0.8 : 1)
       : null;
-    this.crashed = false;
   }
   setState(s) {
-    if (this.cur && s.r != null && s.r !== this.target.r) this.cur = Object.assign({}, s);
-    this.target = s;
-    if (!this.cur) this.cur = Object.assign({}, s);
-  }
-  // fantasma: pose exata (já vem interpolada entre quadros gravados)
-  setExact(s) {
-    this.target = s;
-    this.cur = Object.assign({}, s);
-    this.exact = true;
-  }
-  update(dt) {
-    if (!this.target) {
-      this.view.setVisible(false);
-      if (this.tag) this.tag.setVisible(false);
+    const now = performance.now();
+    if (s.n == null) {
+      this.cur = Object.assign({}, s);
       return;
     }
-    this.view.setVisible(true);
-    const t = this.target,
-      c = this.cur;
-    const k = this.exact ? 1 : 1 - Math.pow(0.001, dt / 1000);
-    const jump = Math.abs(t.x - c.x) > 400;
-    ["x", "y", "cx", "cy"].forEach((p) => (c[p] = jump ? t[p] : lerp(c[p], t[p], k)));
-    c.a = jump ? t.a : c.a + wrapAngle(t.a - c.a) * k;
-    c.ca = jump ? t.ca : c.ca + wrapAngle(t.ca - c.ca) * k;
-    c.w = c.w + wrapAngle(t.w - c.w) * k;
-    this.view.pose(c.x, c.y, c.a, null, [c.w, c.w + 0.7], c.cx, c.cy, c.ca);
-    if (this.tag) {
-      this.tag.setVisible(true);
-      this.tag.setPosition(c.x + 20, c.y - 92);
+    // relógio do rival -> meu relógio, seguindo o pacote que chegou mais rápido
+    const t = s.n * STEP_MS;
+    const off = now - t;
+    if (this.clock == null || Math.abs(off - this.clock) > 700) {
+      this.clock = off;
+      this.buf = [];
+    } else this.clock = off < this.clock ? off : lerp(this.clock, off, 0.02);
+    s.time = t;
+    this.buf.push(s);
+    if (this.buf.length > 40) this.buf.shift();
+  }
+
+  // estado do rival no instante t, interpolado
+  sample(t) {
+    const b = this.buf;
+    while (b.length > 2 && b[1].time <= t) b.shift();
+    if (b.length < 2) return b[0];
+    const [p, q] = b;
+    const near = t < p.time ? p : q;
+    // renasceu entre os dois estados: corta em vez de atravessar a pista
+    if (p.r !== q.r) return t >= q.time ? q : p;
+    // atrasou um pacote: segue o movimento por no máximo 80 ms
+    const u = clamp((t - p.time) / (q.time - p.time), 0, 1 + 80 / (q.time - p.time));
+    const o = Object.assign({}, near);
+    ["x", "y", "a", "w", "w2", "wx", "wy", "vx", "vy", "cx", "cy", "ca"].forEach((k) => (o[k] = p[k] + (q[k] - p[k]) * u));
+    return o;
+  }
+
+  // fantasma: pose exata (já vem interpolada entre quadros gravados)
+  setExact(s) {
+    this.cur = s;
+  }
+  update(dt) {
+    if (this.buf.length) this.cur = this.sample(performance.now() - this.clock - RemoteTruck.DELAY);
+    const c = this.cur;
+    this.view.setVisible(!!c);
+    if (this.tag) this.tag.setVisible(!!c);
+    if (!c) return;
+    const v = this.view;
+    const real = c.wx != null; // rival; o fantasma só tem a pose do chassi
+    const speed = this.lastX != null ? Math.abs(c.x - this.lastX) / Math.max(dt / STEP_MS, 0.2) : 0;
+    this.lastX = c.x;
+    this.speed = lerp(this.speed, Math.min(speed, 60), 0.3);
+    v.headBob = Math.sin(this.scene.time.now / 120) * (this.speed > 1 && (!real || c.g) ? 1.5 : 0.4);
+    if (real) {
+      v.setFace(c.f);
+      v.cargo.setVisible(!!c.k);
+      if (v.cargo.texture.key !== c.kt && this.scene.textures.exists(c.kt)) v.cargo.setTexture(c.kt);
+      if (this.onFx) this.onFx(c, dt);
     }
+    v.pose(c.x, c.y, c.a, real ? [[c.wx, c.wy], [c.vx, c.vy]] : null, [c.w, real ? c.w2 : c.w + 0.7], c.cx, c.cy, c.ca);
+    if (this.tag) this.tag.setPosition(c.x + 20, c.y - 92);
   }
   get x() {
     return this.cur ? this.cur.x : 0;
@@ -330,3 +372,4 @@ class RemoteTruck {
     return this.cur ? this.cur.y : 0;
   }
 }
+RemoteTruck.DELAY = 110; // ms

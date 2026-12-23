@@ -24,10 +24,18 @@ const Lobby = {
     el.classList.add("pop");
   },
 
+  // O Phaser também escuta cliques na janela inteira: com a sala aberta, um
+  // clique nela apertava o botão do menu que estava atrás (abria a Garagem e
+  // derrubava a partida). Enquanto a sala está aberta o jogo não recebe nada.
+  lockGame(on) {
+    if (window.game && game.input) game.input.enabled = !on;
+  },
+
   open(onStart, joinCode) {
     this.el = this.$("overlay");
     this.onStart = onStart;
     this.isOpen = true;
+    this.lockGame(true);
     if (joinCode) this.pendingJoin = joinCode;
     this.bindOnce();
     this.listen();
@@ -43,6 +51,7 @@ const Lobby = {
 
   close() {
     this.isOpen = false;
+    this.lockGame(false);
     clearInterval(this.refreshTimer);
     this.offs.forEach((f) => f());
     this.offs = [];
@@ -102,6 +111,7 @@ const Lobby = {
           timeout: "Não foi possível falar com esse jogador.",
           notfound: "Código não encontrado. Confira e tente de novo!",
           closed: "A conexão foi encerrada.",
+          version: "Vocês estão com versões diferentes do jogo. Os dois precisam atualizar a página!",
         }[d.reason];
         Sfx.play("error");
         this.message(msg || "Não deu certo :(");
@@ -119,7 +129,7 @@ const Lobby = {
 
   truckURL(key) {
     try {
-      return window.game.textures.get("truck_" + key).getSourceImage().toDataURL();
+      return window.game.textures.get("ride_" + key).getSourceImage().toDataURL();
     } catch (e) {
       return "";
     }
@@ -223,16 +233,14 @@ const Lobby = {
       return;
     }
     // anfitrião sorteia a pista
-    const biome = BIOME_ORDER[Math.floor(Math.random() * BIOME_ORDER.length)];
-    const seed = Math.floor(Math.random() * 1e9);
-    const d = { t: "start", biome, seed };
+    const d = Net.drawTrack();
     Net.send(d);
     this.launch(d);
   },
 
   launch(d) {
     this.close();
-    if (this.onStart) this.onStart({ mode: "multi", biome: d.biome, seed: d.seed });
+    if (this.onStart) this.onStart({ mode: "multi", biome: d.biome, seed: d.seed, track: d.track });
   },
 
   copyLink() {

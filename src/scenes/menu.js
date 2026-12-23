@@ -3,11 +3,14 @@
 // ============================================================
 
 // chão decorativo reaproveitado pelos menus
-function menuGround(scene, B, baseY = 612) {
+function menuGround(scene, B, baseY) {
   const hf = (x) => baseY + Math.sin(x / 150) * 9 + Math.sin(x / 53) * 3;
-  for (let i = 0; i < 3; i++) TerrainPaint.chunk(scene, `mg_${scene.scene.key}_${i}`, i * 512, 128, hf, B, GAME_H + 40);
+  for (let i = 0; i * 512 < GAME_W; i++) TerrainPaint.chunk(scene, `mg_${scene.scene.key}_${i}`, i * 512, 128, hf, B, GAME_H + 40);
   return hf;
 }
+
+// montanhas do fundo acompanhando a altura do chão do menu
+const menuSky = (baseY) => ({ farY: baseY - 362, nearY: baseY - 242 });
 
 // caminhão "de enfeite" que anda sobre uma função de altura
 class ParadeTruck {
@@ -76,16 +79,16 @@ class MenuScene extends Phaser.Scene {
     const B = BIOMES.campo;
     Sfx.playMusic({ root: 60, bpm: 112 });
     Sfx.stopEngine();
-    this.bd = new Backdrop(this, B, { farY: 250, nearY: 370 });
-    const hf = menuGround(this, B);
+    this.bd = new Backdrop(this, B, menuSky(GAME_H - 108));
+    const hf = menuGround(this, B, GAME_H - 108);
     // decoração
     [
       [70, "tree", 1.1],
       [210, "bush", 1],
       [300, "flower", 1],
       [330, "flower2", 1],
-      [900, "flower", 1],
-      [960, "tree", 0.9],
+      [GAME_W - 380, "flower", 1],
+      [GAME_W - 320, "tree", 0.9],
     ].forEach(([x, k, s]) => {
       const img = this.add
         .image(x, hf(x) + 8, k)
@@ -94,19 +97,20 @@ class MenuScene extends Phaser.Scene {
         .setDepth(5);
       if (k !== "bush") this.tweens.add({ targets: img, angle: { from: -2, to: 2 }, duration: 1500 + x, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
     });
+    const hx = GAME_W - 140;
     this.add
-      .image(1140, hf(1140) + 8, "house")
+      .image(hx, hf(hx) + 8, "house")
       .setOrigin(0.5, 1)
       .setScale(PX)
       .setDepth(6);
     this.add
-      .sprite(1015, hf(1015) + 6, "client0")
+      .sprite(hx - 125, hf(hx - 125) + 6, "client0")
       .setOrigin(0.5, 1)
       .setScale(PX)
       .setDepth(7)
       .play("client_wave");
     this.add
-      .particles(1140 + 11 * PX, hf(1140) + 8 - 32 * PX, "p_smoke", {
+      .particles(hx + 11 * PX, hf(hx) + 8 - 32 * PX, "p_smoke", {
         speedY: { min: -40, max: -25 },
         speedX: { min: 5, max: 20 },
         scale: { start: 2, end: 6 },
@@ -125,14 +129,18 @@ class MenuScene extends Phaser.Scene {
     this.parade = new ParadeTruck(this, hf, Save.get("color"), "cake");
     this.parade.x = 120;
 
+    // sobra de altura em telas altas: centraliza logo e botões
+    this.top = Math.max(0, (GAME_H - 720) * 0.35);
     this.buildLogo();
 
     // botões
-    const by = 338;
+    const by = this.top + 338 + (Screen.portrait ? 60 : 0);
+    const gap = Screen.portrait ? 100 : 76;
+    const bh = Screen.portrait ? 18 : 14;
     this.btns = [
-      UI.button(this, GAME_W / 2, by, "JOGAR", { w: 80, h: 14, color: COL.yellow, size: 32, onClick: () => UI.go(this, "Levels") }),
-      UI.button(this, GAME_W / 2, by + 76, "MULTIPLAYER", { w: 80, h: 14, color: COL.pink, size: 32, onClick: () => this.openLobby() }),
-      UI.button(this, GAME_W / 2, by + 152, "GARAGEM", { w: 80, h: 14, color: COL.blue, size: 32, onClick: () => UI.go(this, "Garage") }),
+      UI.button(this, GAME_W / 2, by, "JOGAR", { w: 80, h: bh, color: COL.yellow, size: 32, onClick: () => UI.go(this, "Levels") }),
+      UI.button(this, GAME_W / 2, by + gap, "MULTIPLAYER", { w: 80, h: bh, color: COL.pink, size: 32, onClick: () => this.openLobby() }),
+      UI.button(this, GAME_W / 2, by + gap * 2, "GARAGEM", { w: 80, h: bh, color: COL.blue, size: 32, onClick: () => UI.go(this, "Garage") }),
     ];
     this.nav = UI.keyNav(this, this.btns, { depth: 80, focusDelay: 1000 });
     this.btns.forEach((b, i) => {
@@ -149,9 +157,10 @@ class MenuScene extends Phaser.Scene {
     this.add.image(GAME_W - 202, 40, "coin").setScale(PX).setDepth(61);
     UI.text(this, GAME_W - 130, 38, String(Save.get("coins")), 24, "#ffd75e", { depth: 61 });
 
-    UI.text(this, GAME_W / 2, GAME_H - 22, "SEGURE PARA ACELERAR  •  EQUILIBRE A CARGA  •  ENTREGUE INTEIRO!", 16, "#ffffff", {
+    UI.text(this, GAME_W / 2, GAME_H - 22, Screen.portrait ? "SEGURE PARA ACELERAR  •  SOLTE PARA FREAR" : "SEGURE PARA ACELERAR  •  SOLTE PARA FREAR  •  ENTREGUE INTEIRO!", 16, "#ffffff", {
       depth: 60,
       stroke: 4,
+      fit: true,
     });
 
     UI.transitionIn(this);
@@ -171,7 +180,7 @@ class MenuScene extends Phaser.Scene {
     logo.forEach((word, wi) => {
       const total = word.reduce((s, l) => s + (l.w - gap) * S, 0) + gap * S;
       let x = GAME_W / 2 - total / 2 + (wi ? 36 : -36);
-      const y = wi ? 196 : 92;
+      const y = this.top + (wi ? 196 : 92);
       word.forEach((l, i) => {
         const img = this.add
           .image(x + (l.w * S) / 2, y, l.key)
@@ -201,10 +210,12 @@ class MenuScene extends Phaser.Scene {
       });
     });
     // cargas pulando ao lado do logo
+    const dx = Math.min(330, GAME_W / 2 - 60);
+    const up = Screen.portrait ? -110 : 0;
     const deco = [
-      ["cargo_cake", 300, 140, -8],
-      ["cargo_gift", 990, 230, 8],
-      ["cargo_eggs", 330, 260, -4],
+      ["cargo_cake", GAME_W / 2 - dx, this.top + 140 + up, -8],
+      ["cargo_gift", GAME_W / 2 + dx, this.top + 230 + up * 0.4, 8],
+      ["cargo_eggs", GAME_W / 2 - dx, this.top + 260 + (Screen.portrait ? 30 : 0), -4],
     ];
     deco.forEach(([k, x, y, ang], i) => {
       const img = this.add.image(x, y, k).setScale(PX * 1.3).setDepth(69).setAngle(ang).setAlpha(0);
@@ -226,9 +237,14 @@ class MenuScene extends Phaser.Scene {
     });
   }
 
+  relayout() {
+    this.scene.restart();
+  }
+
   openLobby(code) {
     Sfx.unlock();
-    Lobby.open((data) => UI.go(this, "Game", data), code);
+    if (this._leaving) return;
+    Lobby.open((data) => UI.go(this, "Draw", data), code);
   }
 
   update(t, dt) {

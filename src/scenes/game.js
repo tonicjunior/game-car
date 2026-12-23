@@ -14,7 +14,8 @@ class GameScene extends Phaser.Scene {
     this.mode = data.mode || "solo";
     this.biomeKey = data.biome || "campo";
     this.B = BIOMES[this.biomeKey];
-    this.seed = data.seed != null ? data.seed : this.B.seed;
+    this.seed = data.seed != null ? data.seed : Track.randomSeed();
+    this.track = data.track || Track.build(this.B, this.seed);
     this._leaving = false;
   }
 
@@ -30,6 +31,9 @@ class GameScene extends Phaser.Scene {
     this.acc = 0;
     this.steps = 0;
     this.crashes = 0;
+    this.lives = LIVES;
+    this.out = this.oppOut = false; // ficou sem vidas
+    this.resultsC = null;
     this.coinsGot = 0;
     this.cpIndex = -1;
     this.coinPtr = 0;
@@ -55,40 +59,38 @@ class GameScene extends Phaser.Scene {
     this.oppProgress = 0;
     this.ctrl = null;
     this.danger = 0;
-    this.levelRel = 0;
     this.airVel = null;
     this.preVel = { x: 0, y: 0 };
     this.fx = { dust: 0, smoke: 0, sweat: 0, speed: 0, blink: 2000 };
 
-    this.terrain = new Terrain(this, B, this.seed);
+    this.terrain = new Terrain(this, B, this.seed, { track: this.track });
     const sx = 300;
     this.spawnX = sx;
     this.truck = new Truck(this, sx, this.terrain.groundY(sx) - 40, Save.get("color"), B.cargo);
 
-    const cam = this.cameras.main;
-    cam.setBackgroundColor(B.sky[1]);
-    cam.scrollX = this.truck.x - GAME_W * 0.32;
-    cam.scrollY = this.truck.y - GAME_H * 0.58;
-    this.bd = new Backdrop(this, B, { camBaseY: cam.scrollY, sunX: B.key === "deserto" ? 820 : 900, sunY: B.key === "deserto" ? 260 : 200 });
+    this.setupCameras();
+    this.buildBackdrop();
 
     this.makeParticles();
 
     // oponente ou fantasma
+    if (this.multi) this.oppColor = truckColor(Net.opp.color).key;
     if (this.multi) {
-      this.remote = new RemoteTruck(this, this.oppColor(), B.cargo, Net.opp.nick, 1);
+      this.remote = new RemoteTruck(this, this.oppColor, B.cargo, Net.opp.nick, 1);
       this.remote.setState(this.truck.state());
+      this.remote.onFx = (c, dt) => this.remoteFx(c, dt);
       this.oppFinished = false;
       this.oppTime = null;
       this.oppProgress = 0;
     } else {
       this.ghostData = Save.ghost(B.key);
-      if (this.ghostData && this.ghostData.v === 2 && this.ghostData.seed === this.seed && this.ghostData.f && this.ghostData.f.length) {
-        this.remote = new RemoteTruck(this, Save.get("color"), B.cargo, "RECORDE", 0.38);
+      if (this.ghostData && this.ghostData.v === 3 && this.ghostData.seed === this.seed && this.ghostData.f && this.ghostData.f.length) {
+        this.remote = new RemoteTruck(this, Save.get("color"), B.cargo, "SEU MELHOR", 0.38);
       }
       this.rec = [];
     }
 
-    this.buildHud();
+    this.lateHud();
     this.setupInput();
     if (this.multi) this.setupNet();
 
@@ -100,15 +102,93 @@ class GameScene extends Phaser.Scene {
     this.intro();
   }
 
-  // cor do rival; se for igual à minha, usa a próxima da lista para diferenciar
-  oppColor() {
-    const mine = Save.get("color");
-    let k = truckColor(Net.opp.color).key;
-    if (k === mine) {
-      const i = TRUCK_COLORS.findIndex((c) => c.key === k);
-      k = TRUCK_COLORS[(i + 1) % TRUCK_COLORS.length].key;
+  // ---------------------------------------------------------
+  // Três câmeras: fundo, mundo (com zoom em tela em pé) e interface. Assim o
+  // zoom não mexe no tamanho dos botões nem do céu.
+  setupCameras() {
+    const cams = this.cameras;
+    this.uiCam = cams.add(0, 0, GAME_W, GAME_H);
+    this.bgCam = cams.add(0, 0, GAME_W, GAME_H);
+    this.bgCam.setBackgroundColor(this.B.sky[1]);
+    // o fundo é desenhado primeiro
+    cams.cameras.splice(cams.cameras.indexOf(this.bgCam), 1);
+    cams.cameras.unshift(this.bgCam);
+    this.fitCameras();
+  }
+  fitCameras() {
+    [this.bgCam, this.cameras.main, this.uiCam].forEach((c) => c.setSize(GAME_W, GAME_H));
+    this.cameras.main.setZoom(Screen.zoom);
+    const p = this.camTarget(this.truck.x, this.truck.y);
+    this.cameras.main.setScroll(p.x, p.y);
+    this.camBaseY = p.y;
+  }
+  // rolagem que põe o ponto (x, y) no lugar certo da tela
+  camTarget(x, y) {
+    const z = Screen.zoom;
+    return { x: x + (0.2 * GAME_W) / z - GAME_W / 2, y: y - (0.06 * GAME_H) / z - GAME_H / 2 };
+  }
+  routeCameras() {
+    const bg = this.bgCam.id,
+      ui = this.uiCam.id,
+      world = this.cameras.main.id;
+    this.children.list.forEach((o) => {
+      const mine = o.scrollFactorX !== 0 ? world : o.depth < 10 ? bg : ui;
+      o.cameraFilter = (bg | ui | world) & ~mine;
+    });
+  }
+  toScreen(x, y) {
+    const c = this.cameras.main;
+    return [(x - c.scrollX - GAME_W / 2) * c.zoom + GAME_W / 2, (y - c.scrollY - GAME_H / 2) * c.zoom + GAME_H / 2];
+  }
+  toWorld(x, y) {
+    const c = this.cameras.main;
+    return [(x - GAME_W / 2) / c.zoom + c.scrollX + GAME_W / 2, (y - GAME_H / 2) / c.zoom + c.scrollY + GAME_H / 2];
+  }
+
+  // cria objetos com fn e devolve a lista deles, para refazer ao girar a tela
+  newObjects(fn) {
+    const before = new Set(this.children.list);
+    fn();
+    return this.children.list.filter((o) => !before.has(o));
+  }
+  buildBackdrop(again) {
+    const des = this.B.key === "deserto";
+    const extra = GAME_H - 720;
+    this.bdObjs = this.newObjects(() => {
+      this.bd = new Backdrop(this, this.B, {
+        camBaseY: this.camBaseY,
+        sunX: GAME_W * (des ? 0.64 : 0.7),
+        sunY: (des ? 260 : 200) + extra * 0.3,
+        noBirds: again,
+      });
+    });
+  }
+  lateHud() {
+    this.hudObjs = this.newObjects(() => this.buildHud());
+  }
+
+  // girou o celular ou mudou a janela no meio da corrida
+  relayout() {
+    const paused = !!this.pauseUI;
+    if (paused) this.togglePause();
+    const drop = (o) => {
+      this.tweens.killTweensOf(o);
+      o.destroy();
+    };
+    this.hudObjs.forEach(drop);
+    this.bdObjs.forEach(drop);
+    this.fitCameras();
+    this.buildBackdrop(true);
+    this.lateHud();
+    this.hint.setVisible(this.state === "intro" || this.state === "waiting" || this.state === "countdown");
+    if (this.waitTxt && this.waitTxt.active) this.waitTxt.x = GAME_W / 2;
+    if (this.resultsC) {
+      this.tweens.killTweensOf(this.resultsC);
+      this.resultsC.setPosition(GAME_W / 2, GAME_H / 2 + 20);
     }
-    return k;
+    this.updateCamera(16, true);
+    this.ptr = {};
+    if (paused && !this.pauseUI) this.togglePause();
   }
 
   cleanup() {
@@ -209,10 +289,11 @@ class GameScene extends Phaser.Scene {
       img.setTexture(Sfx.muted ? "i_mute" : "i_sound");
     }, { depth: D });
 
-    // barra de progresso
-    const bw = 520,
-      bx = GAME_W / 2 - bw / 2,
-      by = 40;
+    // em pé: relógio e moedas na primeira linha, vidas e progresso na segunda
+    const tall = Screen.portrait;
+    const bw = tall ? 400 : Math.min(520, GAME_W - 760),
+      bx = tall ? 236 : GAME_W / 2 - bw / 2,
+      by = tall ? 128 : 40;
     this.prog = { x: bx, w: bw, y: by };
     const g = fixed(this.add.graphics());
     g.fillStyle(COL.ink, 1);
@@ -222,62 +303,45 @@ class GameScene extends Phaser.Scene {
     g.fillStyle(0xf1dcc8, 1);
     g.fillRect(bx - 2, by + 2, bw + 4, 4);
     this.terrain.checkpoints.forEach((cp) => {
+      const done = this.terrain.checkpoints.indexOf(cp) <= this.cpIndex;
       const px = bx + (cp.x / this.terrain.finishX) * bw;
       g.fillStyle(COL.ink, 1);
       g.fillRect(px - 2, by - 12, 4, 24);
-      cp.hud = fixed(this.add.rectangle(px, by - 18, 10, 10, 0xf0605d).setStrokeStyle(3, COL.ink));
+      cp.hud = fixed(this.add.rectangle(px, by - 18, 10, 10, done ? 0x7fdc8c : 0xf0605d).setStrokeStyle(3, COL.ink));
     });
     this.progFill = fixed(this.add.rectangle(bx - 2, by - 6, 1, 8, 0x9be37a).setOrigin(0, 0));
     fixed(this.add.image(bx + bw + 22, by - 2, "i_house").setScale(PX));
     if (this.remote) {
-      this.oppIco = fixed(this.add.image(bx, by + 16, "truck_" + (this.multi ? this.oppColor() : Save.get("color")) + "_ico").setScale(3));
+      this.oppIco = fixed(this.add.image(bx, by + 16, "truck_" + (this.multi ? this.oppColor : Save.get("color")) + "_ico").setScale(3));
       if (!this.multi) this.oppIco.setAlpha(0.5);
     }
     this.myIco = fixed(this.add.image(bx, by - 18, "truck_" + Save.get("color") + "_ico").setScale(PX));
 
     // tempo e moedas
-    fixed(this.add.image(GAME_W - 230, 44, Art.panel(this, 52, 12, COL.cream)).setScale(PX));
-    fixed(this.add.image(GAME_W - 310, 40, "i_clock").setScale(PX));
-    this.timeTxt = UI.text(this, GAME_W - 210, 38, "00:00.0", 24, "#ffffff", { fixed: true, depth: D + 1 });
-    fixed(this.add.image(GAME_W - 230, 104, Art.panel(this, 52, 12, COL.cream)).setScale(PX));
-    this.coinIcon = fixed(this.add.image(GAME_W - 310, 100, "coin").setScale(PX));
-    this.coinTxt = UI.text(this, GAME_W - 210, 98, "0/" + this.terrain.totalCoins, 24, "#ffd75e", { fixed: true, depth: D + 1 });
+    const [tx, ty, mx, my] = tall ? [386, 44, GAME_W - 116, 44] : [GAME_W - 120, 44, GAME_W - 120, 104];
+    fixed(this.add.image(tx, ty, Art.panel(this, 52, 12, COL.cream)).setScale(PX));
+    fixed(this.add.image(tx - 80, ty - 4, "i_clock").setScale(PX));
+    this.timeTxt = UI.text(this, tx + 20, ty - 6, "00:00.0", 24, "#ffffff", { fixed: true, depth: D + 1 });
+    fixed(this.add.image(mx, my, Art.panel(this, 52, 12, COL.cream)).setScale(PX));
+    this.coinIcon = fixed(this.add.image(mx - 80, my - 4, "coin").setScale(PX));
+    this.coinTxt = UI.text(this, mx + 20, my - 6, this.coinsGot + "/" + this.terrain.totalCoins, 24, "#ffd75e", { fixed: true, depth: D + 1 });
 
-    // nível de bolha (equilíbrio da carga)
-    this.level = fixed(this.add.graphics());
-    this.levelLbl = UI.text(this, GAME_W / 2, GAME_H - 82, "EQUILÍBRIO", 16, "#ffffff", { fixed: true, depth: D, stroke: 4 });
-    // vida da carga (3 rachaduras = quebra)
-    this.cargoHP = 3;
-    this.hpIcons = [0, 1, 2].map((i) =>
-      fixed(this.add.image(GAME_W / 2 + 178 + i * 40, GAME_H - 45, "cargo_" + this.B.cargo).setScale(PX * 0.6))
-    );
-    UI.text(this, GAME_W / 2 + 218, GAME_H - 82, "CARGA", 16, "#ffffff", { fixed: true, depth: D, stroke: 4 });
+    // vidas: cada queda ou pancada gasta uma
+    const ly = tall ? 124 : 104;
+    fixed(this.add.image(108, ly, Art.panel(this, 40, 12, COL.cream)).setScale(PX));
+    this.lifeIcons = [];
+    for (let i = 0; i < LIVES; i++) this.lifeIcons.push(fixed(this.add.image(64 + i * 44, ly - 4, "p_heart").setScale(PX)));
+    this.drawLives(false);
 
-    // pedais
-    this.pedals = {};
-    const mkPedal = (key, x, y, kind) => {
-      const p = fixed(this.add.image(x, y, key).setScale(PX * 1.4).setOrigin(0.5, 1));
-      p.setInteractive();
-      p.on("pointerdown", (ptr) => {
-        Sfx.unlock();
-        this.ptr[ptr.id] = kind;
-      });
-      p.setAlpha(0.85);
-      this.pedals[kind] = p;
-      UI.text(this, x, y + 22, kind === "gas" ? "ACELERA" : "FREIA", 16, "#ffffff", { fixed: true, depth: D, stroke: 4 });
-    };
-    mkPedal("pedal_brake", 96, GAME_H - 50, "brake");
-    mkPedal("pedal_gas", GAME_W - 96, GAME_H - 50, "gas");
+    // aviso em cima da carga quando ela está quase caindo
+    this.warn = this.add.image(0, 0, "p_warn").setScale(PX).setDepth(40).setVisible(false);
 
-    const touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-    const hintTxt = touch
-      ? "SEGURE ACELERA (OU QUALQUER PONTO DA TELA)\nFREIA SEGURA  •  NO AR: OS PEDAIS GIRAM O CAMINHÃO"
-      : "SEGURE ESPAÇO / CLIQUE PARA ACELERAR\n← FREIA  •  NO AR: ACELERAR/FREAR GIRA O CAMINHÃO";
-    this.hint = UI.text(this, GAME_W / 2, GAME_H - 150, hintTxt, 16, "#ffffff", {
+    this.hint = UI.text(this, GAME_W / 2, GAME_H - (tall ? 200 : 70), tall ? "SEGURE PARA ACELERAR\nSOLTE PARA FREAR\nNO AR: SEGURAR EMPINA\nSOLTAR BAIXA A FRENTE" : "SEGURE PARA ACELERAR  •  SOLTE PARA FREAR\nNO AR: SEGURAR EMPINA  •  SOLTAR BAIXA A FRENTE", tall ? 28 : 20, "#ffffff", {
       fixed: true,
       depth: D,
-      stroke: 4,
-      lineSpacing: 6,
+      fit: true,
+      stroke: 5,
+      lineSpacing: 8,
     });
 
     // indicador do oponente fora da tela
@@ -287,42 +351,16 @@ class GameScene extends Phaser.Scene {
     }
   }
 
-  drawLevel(rel, danger) {
-    const g = this.level;
-    const w = 240,
-      h = 26,
-      x = GAME_W / 2 - w / 2,
-      y = GAME_H - 58;
-    g.clear();
-    g.fillStyle(COL.ink, 1);
-    g.fillRoundedRect(x - 6, y - 6, w + 12, h + 12, 14);
-    const col = danger < 0.45 ? 0xb4f08a : danger < 0.75 ? 0xffd75e : 0xff8a7a;
-    g.fillStyle(col, 1);
-    g.fillRoundedRect(x, y, w, h, 10);
-    g.fillStyle(0xffffff, 0.45);
-    g.fillRect(x + 8, y + 4, w - 16, 4);
-    g.fillStyle(COL.ink, 1);
-    g.fillRect(x + w / 2 - 26, y, 4, h);
-    g.fillRect(x + w / 2 + 22, y, 4, h);
-    const off = clamp(rel, -1, 1) * (w / 2 - 20);
-    g.fillStyle(COL.ink, 1);
-    g.fillEllipse(x + w / 2 + off, y + h / 2, 40, 22);
-    g.fillStyle(0xffffff, 1);
-    g.fillEllipse(x + w / 2 + off, y + h / 2, 32, 15);
-    g.fillStyle(0xe6f7ff, 1);
-    g.fillRect(x + w / 2 + off - 8, y + h / 2 - 4, 6, 3);
-  }
-
   // ---------------------------------------------------------
   setupInput() {
     this.input.addPointer(2);
-    this.keys = this.input.keyboard.addKeys("SPACE,RIGHT,LEFT,UP,DOWN,W,A,S,D,ESC,P,R");
+    this.keys = this.input.keyboard.addKeys("SPACE,RIGHT,UP,W,D,ESC,P,R");
     this.ptr = {};
     this.input.on("pointerdown", (p, over) => {
       Sfx.unlock();
       if (over && over.length) return;
       if (this.paused) return;
-      this.ptr[p.id] = "gas";
+      this.ptr[p.id] = true;
     });
     const up = (p) => delete this.ptr[p.id];
     this.input.on("pointerup", up);
@@ -341,16 +379,16 @@ class GameScene extends Phaser.Scene {
     if (!this.multi && this.state === "race" && !this.paused) this.togglePause();
   }
 
+  // um botão só: segurou acelera, soltou freia
   controls() {
     const k = this.keys;
-    let gas = k.SPACE.isDown || k.RIGHT.isDown || k.D.isDown || k.UP.isDown || k.W.isDown;
-    let brake = k.LEFT.isDown || k.A.isDown || k.DOWN.isDown || k.S.isDown;
+    // toque cancelado pelo navegador não avisa: confere se o dedo ainda está lá
     for (const id in this.ptr) {
-      if (this.ptr[id] === "gas") gas = true;
-      else brake = true;
+      const p = this.input.manager.pointers[id];
+      if (p && !p.isDown) delete this.ptr[id];
     }
-    if (gas && brake) brake = false;
-    return { gas, brake };
+    const gas = k.SPACE.isDown || k.RIGHT.isDown || k.D.isDown || k.UP.isDown || k.W.isDown || Object.keys(this.ptr).length > 0;
+    return { gas };
   }
 
   // ---------------------------------------------------------
@@ -370,6 +408,10 @@ class GameScene extends Phaser.Scene {
       this.oppTime = d.time;
       if (this.state !== "finished") this.loseRace();
     });
+    on("out", () => {
+      this.oppOut = true;
+      if (this.state !== "finished" && !this.out) this.rivalOut();
+    });
     on("ready", (d) => {
       if (Net.isHost && d.seed === this.seed) this.tryGo();
     });
@@ -381,7 +423,7 @@ class GameScene extends Phaser.Scene {
       if (this.rematchBtn) this.rematchInfo.setText(this.myRematch ? "" : "O RIVAL QUER REVANCHE!");
       if (Net.isHost && this.myRematch) this.newRace();
     });
-    on("start", (d) => this.scene.start("Game", { mode: "multi", biome: d.biome, seed: d.seed }));
+    on("start", (d) => this.scene.start("Draw", { mode: "multi", biome: d.biome, seed: d.seed, track: d.track }));
     const gone = () => {
       if (this._leaving) return;
       this.oppGone = true;
@@ -389,6 +431,7 @@ class GameScene extends Phaser.Scene {
     };
     on("leave", gone);
     on("disconnected", gone);
+    if (!Net.conn) this.time.delayedCall(400, gone); // saiu durante o carregamento
   }
   tryGo() {
     if (this.state === "waiting" && Net.readySeeds[this.seed]) {
@@ -397,44 +440,52 @@ class GameScene extends Phaser.Scene {
     }
   }
   newRace() {
-    const biome = BIOME_ORDER[Math.floor(Math.random() * BIOME_ORDER.length)];
-    const seed = Math.floor(Math.random() * 1e9);
+    const d = Net.drawTrack();
     Net.readySeeds = {};
-    Net.send({ t: "start", biome, seed });
-    this.scene.start("Game", { mode: "multi", biome, seed });
+    Net.send(d);
+    this.scene.start("Draw", { mode: "multi", biome: d.biome, seed: d.seed, track: d.track });
   }
 
   // ---------------------------------------------------------
   intro() {
+    if (this.multi) {
+      // a pista já foi apresentada no sorteio: é só esperar o rival carregar
+      this.time.delayedCall(450, () => {
+        this.state = "waiting";
+        this.waitTxt = UI.text(this, GAME_W / 2, 260, "ESPERANDO O RIVAL...", 32, "#ffffff", { fixed: true, depth: 300 });
+        this.tweens.add({ targets: this.waitTxt, alpha: 0.4, duration: 500, yoyo: true, repeat: -1 });
+        Net.send({ t: "ready", seed: this.seed });
+        if (Net.isHost) this.tryGo();
+      });
+      return;
+    }
     const B = this.B;
-    const banner = this.add.container(GAME_W / 2, -200).setScrollFactor(0).setDepth(300);
-    const p = this.add.image(0, 0, Art.panel(this, 130, 46, COL.cream)).setScale(PX);
-    const t1 = UI.text(this, 0, -46, B.name.toUpperCase(), 40, "#ffffff");
-    const ic = this.add.image(-150, 30, "cargo_" + B.cargo).setScale(PX * 1.2);
-    const t2 = UI.text(this, -110, 22, "ENTREGUE:\n" + B.cargoName.toUpperCase(), 20, COL.inkS, { ox: 0, stroke: 0, shadow: false, align: "left", lineSpacing: 6 });
-    banner.add([p, t1, ic, t2]);
+    const banner = this.add.container(GAME_W / 2, -260).setScrollFactor(0).setDepth(300);
+    const map = Art.trackMap(this, B, this.track);
+    const p = this.add.image(0, 0, Art.panel(this, 164, 74, COL.cream)).setScale(PX);
+    const t1 = UI.text(this, 0, -150, B.name.toUpperCase(), 40, "#ffffff");
+    const t2 = UI.text(this, 0, -96, "PISTA: " + map.style.name.toUpperCase(), 20, COL.inkS, { stroke: 0, shadow: false });
+    const frame = this.add.rectangle(0, -4, map.w * PX + 8, map.h * PX + 8, COL.ink);
+    const img = this.add.image(0, -4, map.key).setScale(PX);
+    const ic = this.add.image(-200, 102, "cargo_" + B.cargo).setScale(PX);
+    const t3 = UI.text(this, -165, 100, "ENTREGUE: " + B.cargoName.toUpperCase(), 20, COL.inkS, { ox: 0, stroke: 0, shadow: false });
+    banner.add([p, t1, t2, frame, img, ic, t3]);
     this.tweens.add({ targets: ic, angle: { from: -8, to: 8 }, duration: 300, yoyo: true, repeat: -1 });
     this.tweens.add({
       targets: banner,
-      y: 280,
+      y: Screen.portrait ? 410 : 320,
       duration: 500,
       ease: "Back.easeOut",
       onComplete: () =>
         this.tweens.add({
           targets: banner,
-          y: -220,
-          delay: 1300,
+          y: -260,
+          delay: 1600,
           duration: 350,
           ease: "Back.easeIn",
           onComplete: () => {
             banner.destroy();
-            if (this.multi) {
-              this.state = "waiting";
-              this.waitTxt = UI.text(this, GAME_W / 2, 260, "ESPERANDO O RIVAL...", 32, "#ffffff", { fixed: true, depth: 300 });
-              this.tweens.add({ targets: this.waitTxt, alpha: 0.4, duration: 500, yoyo: true, repeat: -1 });
-              Net.send({ t: "ready", seed: this.seed });
-              if (Net.isHost) this.tryGo();
-            } else this.countdown();
+            this.countdown();
           },
         }),
     });
@@ -486,6 +537,7 @@ class GameScene extends Phaser.Scene {
     this.updateCamera(dt);
     this.updateFx(dt);
     this.updateHud(dt);
+    this.routeCameras();
   }
 
   // fantasma: interpola entre os quadros gravados (1 quadro a cada 3 passos)
@@ -514,13 +566,13 @@ class GameScene extends Phaser.Scene {
       // piloto automático: estaciona perto do cliente
       const T = this.truck;
       const stopX = this.terrain.finishX + 90;
-      this.truck.drive(T.x < stopX && T.speed < 3, false, T.x < stopX);
+      this.truck.drive(T.x < stopX && T.speed < 3, T.x < stopX);
       if (T.x >= stopX - 60) {
         // freio de chegada (suave para a carga não escorregar)
         const M = Phaser.Physics.Matter.Matter;
         [T.body, ...T.wheels].forEach((b) => M.Body.setVelocity(b, { x: b.velocity.x * 0.96, y: b.velocity.y }));
       }
-    } else this.truck.drive(c.gas, c.brake, racing);
+    } else this.truck.drive(c.gas, racing);
     const bv = this.truck.body.velocity;
     this.preVel = { x: bv.x, y: bv.y };
     this.matter.world.step(STEP_MS);
@@ -532,13 +584,14 @@ class GameScene extends Phaser.Scene {
       this.raceSteps++;
       this.checkRace();
     }
-    if (this.state === "race" || this.state === "crashed" || this.state === "finished") {
-      if (this.multi && this.steps % 3 === 0) {
-        const s = this.truck.state();
-        s.t = "s";
-        s.p = Math.round((this.truck.x / this.terrain.finishX) * 1000) / 1000;
-        Net.send(s);
-      }
+    // manda desde a largada, para o rival já aparecer apoiado no chão
+    if (this.multi && this.steps % 3 === 0) {
+      const s = this.truck.state();
+      s.t = "s";
+      s.n = this.steps;
+      s.gas = racing && c.gas ? 1 : 0;
+      s.p = Math.round((this.truck.x / this.terrain.finishX) * 1000) / 1000;
+      Net.send(s);
     }
     // grava o fantasma só com o relógio correndo: o quadro N corresponde
     // sempre ao passo 3N da corrida (antes gravava repetido durante as batidas)
@@ -629,28 +682,34 @@ class GameScene extends Phaser.Scene {
     }
   }
 
-  // pouso forte: a carga racha. 3 rachaduras = quebrou!
+  // pouso forte: a carga racha e gasta uma vida, mas a corrida continua
   damageCargo() {
     const T = this.truck;
-    this.cargoHP--;
-    this.drawCargoHP(true);
     const cp = T.cargo.position;
-    this.bits.explode(8, cp.x, cp.y);
     Sfx.play("break");
-    if (this.cargoHP <= 0) return this.crash("broke");
-    T.view.cargo.setTexture(`cargo_${this.B.cargo}_c${3 - this.cargoHP}`);
+    if (this.lives <= 1) return this.crash("broke");
+    this.loseLife();
+    this.bits.explode(8, cp.x, cp.y);
+    T.view.cargo.setTexture(`cargo_${this.B.cargo}_c${LIVES - this.lives}`);
     T.view.setFace("s");
     UI.float(this, cp.x, cp.y - 70, "CRAAACK!", "#ff9a9a", 24);
-    UI.toast(this, this.cargoHP === 1 ? "ÚLTIMA CHANCE!" : "CUIDADO NO POUSO!", "#ffb38a", 32, 170, 700);
+    UI.toast(this, this.lives === 1 ? "ÚLTIMA VIDA!" : "CUIDADO NO POUSO!", "#ffb38a", 32, 210, 700);
   }
 
-  drawCargoHP(anim) {
-    this.hpIcons.forEach((ic, i) => {
-      const ok = i < this.cargoHP;
-      ic.setAlpha(ok ? 1 : 0.35).setTint(ok ? 0xffffff : 0x6a6070);
-      if (anim && i === this.cargoHP) {
-        ic.setScale(PX * 1.1);
-        this.tweens.add({ targets: ic, scale: PX * 0.6, angle: { from: -25, to: 0 }, duration: 300, ease: "Back.easeOut" });
+  loseLife() {
+    this.lives = Math.max(0, this.lives - 1);
+    this.drawLives(true);
+  }
+
+  drawLives(anim) {
+    this.lifeIcons.forEach((ic, i) => {
+      const ok = i < this.lives;
+      ic.setAlpha(ok ? 1 : 0.35);
+      if (ok) ic.clearTint();
+      else ic.setTint(0x6a6070);
+      if (anim && i === this.lives) {
+        ic.setScale(PX * 1.8);
+        this.tweens.add({ targets: ic, scale: PX, angle: { from: -25, to: 0 }, duration: 350, ease: "Back.easeOut" });
       }
     });
   }
@@ -660,9 +719,8 @@ class GameScene extends Phaser.Scene {
     this.coinsGot++;
     Sfx.play("coin");
     this.sparkle.explode(8, co.x, co.y);
-    const cam = this.cameras.main;
     this.tweens.killTweensOf(co.img);
-    co.img.setScrollFactor(0).setDepth(150).setPosition(co.x - cam.scrollX, co.y - cam.scrollY);
+    co.img.setScrollFactor(0).setDepth(150).setPosition(...this.toScreen(co.x, co.y)).setScale(PX * Screen.zoom);
     this.tweens.add({
       targets: co.img,
       x: this.coinIcon.x,
@@ -697,7 +755,7 @@ class GameScene extends Phaser.Scene {
     if (this.state !== "race") return;
     this.state = "crashed";
     this.crashes++;
-    this.lastCrash = reason;
+    this.loseLife();
     const T = this.truck;
     Sfx.play("crash");
     this.shake(300, 0.012);
@@ -719,6 +777,13 @@ class GameScene extends Phaser.Scene {
       UI.toast(this, "CAPOTOU!", "#ff9a9a", 48, 230, 700);
     }
     if (this.multi) Net.send({ t: "crash" });
+    if (this.lives <= 0) {
+      this.out = true;
+      if (this.multi) Net.send({ t: "out" });
+      this.time.delayedCall(1300, () => this.gameOver());
+      return;
+    }
+    if (this.lives === 1) this.time.delayedCall(1700, () => this.state === "race" && UI.toast(this, "ÚLTIMA VIDA!", "#ffb38a", 36, 210, 800));
     // escurece rápido, renasce e corta a câmera direto no checkpoint
     // (sem a câmera "voar" de volta pela pista)
     this.time.delayedCall(1300, () => {
@@ -742,8 +807,6 @@ class GameScene extends Phaser.Scene {
     this.truck.respawn(x, y);
     this.truck.view.setFace("n");
     this.truck.view.cargo.setTexture("cargo_" + this.B.cargo);
-    this.cargoHP = 3;
-    this.drawCargoHP(false);
     this.flipT = 0;
     this.children.list
       .filter((o) => o.texture && o.texture.key === "p_bang")
@@ -784,6 +847,26 @@ class GameScene extends Phaser.Scene {
     this.time.delayedCall(1700, () => (this.multi ? this.multiResults() : this.soloResults()));
   }
 
+  // acabaram as 3 vidas
+  gameOver() {
+    if (this.state === "finished") return;
+    this.state = "finished";
+    this.finishTime = null;
+    Sfx.play("lose");
+    if (this.multi) this.multiResults();
+    else this.soloGameOver();
+  }
+
+  // o rival perdeu as 3 vidas: vitória
+  rivalOut() {
+    this.state = "finished";
+    this.finishTime = null;
+    this.truck.view.setFace("h");
+    UI.toast(this, "O RIVAL FICOU SEM VIDAS!", "#b4f08a", 36, 230, 1000);
+    Sfx.play("win");
+    this.time.delayedCall(1700, () => this.multiResults());
+  }
+
   loseRace() {
     if (this.state === "finished") return;
     this.state = "finished";
@@ -801,18 +884,42 @@ class GameScene extends Phaser.Scene {
     let fx = T.rx != null && !snap ? T.rx : T.x,
       fy = T.ry != null && !snap ? T.ry : T.y;
     if (this.state === "finished" && this.finishTime != null) fx = Math.max(fx, this.terrain.finishX + 120);
-    const look = clamp(T.speed * 22, -80, 240);
-    const tx = fx - GAME_W * 0.3 + look;
-    const ty = fy - GAME_H * 0.56;
+    const look = clamp(T.speed * 22, -80, (0.42 * GAME_W) / Screen.zoom);
+    const to = this.camTarget(fx + look, fy);
     const k = snap ? 1 : 1 - Math.pow(0.0025, dt / 1000);
-    cam.scrollX = lerp(cam.scrollX, tx, k);
-    cam.scrollY = clamp(lerp(cam.scrollY, ty, k * 0.8), -1200, TERRAIN.BOTTOM - GAME_H - 20);
+    cam.scrollX = lerp(cam.scrollX, to.x, k);
+    // sem mostrar abaixo do chão desenhado
+    const maxY = TERRAIN.BOTTOM - 20 - GAME_H / 2 - GAME_H / 2 / cam.zoom;
+    cam.scrollY = clamp(lerp(cam.scrollY, to.y, k * 0.8), -1600, maxY);
     this.bd.update(cam.scrollX, cam.scrollY, dt);
+  }
+
+  // poeira, fumaça e pouso do rival, com base no que ele mandou
+  remoteFx(c, dt) {
+    const f = this.fx,
+      R = this.remote,
+      wheels = [[c.wx, c.wy], [c.vx, c.vy]];
+    f.rDust = (f.rDust || 0) - dt;
+    if (c.gas && f.rDust <= 0) {
+      f.rDust = 90;
+      if (c.g & 1) this.dust.emitParticleAt(c.wx - 14, c.wy + 14);
+      this.smoke.emitParticleAt(c.x - 68 * Math.cos(c.a), c.y - 68 * Math.sin(c.a) + 6);
+    }
+    if (!c.g) f.rAir = (f.rAir || 0) + dt;
+    else {
+      if (f.rAir > 250) {
+        wheels.forEach((w) => this.dust.explode(5, w[0], w[1] + 16));
+        this.tweens.killTweensOf(R.view);
+        R.view.squash = 0.88;
+        this.tweens.add({ targets: R.view, squash: 1, duration: 260, ease: "Back.easeOut" });
+      }
+      f.rAir = 0;
+    }
   }
 
   updateFx(dt) {
     const T = this.truck,
-      c = this.ctrl || { gas: false, brake: false },
+      c = this.ctrl || { gas: false },
       f = this.fx;
     const racing = this.state === "race";
     const speed = Math.abs(T.speed);
@@ -849,7 +956,7 @@ class GameScene extends Phaser.Scene {
     this.danger = clamp(Math.max(Math.abs(rel.a) / 0.7, Math.abs(rel.x) / 34, -rel.y / 30), 0, 1);
     f.blink -= dt;
     if (this.state === "crashed") T.view.setFace("x");
-    else if (this.state === "finished") T.view.setFace(this.finishTime != null ? "h" : "s");
+    else if (this.state === "finished") T.view.setFace(this.out ? "x" : this.finishTime != null || this.oppOut ? "h" : "s");
     else if (this.danger > 0.65 || Math.abs(wrapAngle(T.body.angle)) > 1.1) {
       T.view.setFace("s");
       f.sweat -= dt;
@@ -864,7 +971,12 @@ class GameScene extends Phaser.Scene {
       if (f.blink < -130) f.blink = 2200 + Math.random() * 2000;
     } else if (!T.isGrounded && racing) T.view.setFace("h");
     else T.view.setFace(speed > 5 ? "h" : "n");
-    this.levelRel = clamp(rel.a / 0.7 + rel.x / 40, -1, 1);
+    const warn = racing && this.danger > 0.55;
+    this.warn.setVisible(warn);
+    if (warn) {
+      const cp = T.view.cargo;
+      this.warn.setPosition(cp.x, cp.y - 52).setScale(PX * (1 + Math.sin(this.time.now / 60) * 0.15));
+    }
     if (this.youTag) this.youTag.setPosition(T.x + 20, T.y - 96);
   }
 
@@ -877,15 +989,10 @@ class GameScene extends Phaser.Scene {
     this.progFill.width = Math.max(1, frac * (p.w + 4));
     if (this.remote && this.remote.cur) this.oppIco.x = p.x + clamp(this.remote.x / this.terrain.finishX, 0, 1) * p.w;
     this.timeTxt.setText(fmtTime(this.raceTime));
-    this.drawLevel(this.levelRel || 0, this.danger || 0);
-    const c = this.ctrl || {};
-    this.pedals.gas.setScale(PX * 1.4, PX * (c.gas ? 1.15 : 1.4)).setAlpha(c.gas ? 1 : 0.85);
-    this.pedals.brake.setScale(PX * 1.4, PX * (c.brake ? 1.15 : 1.4)).setAlpha(c.brake ? 1 : 0.85);
     // seta do oponente fora da tela
     if (this.remote && this.remote.cur && this.offArrow) {
-      const cam = this.cameras.main;
-      const rx = this.remote.x - cam.scrollX,
-        ry = clamp(this.remote.y - cam.scrollY - 40, 160, GAME_H - 160);
+      const [rx, y0] = this.toScreen(this.remote.x, this.remote.y);
+      const ry = clamp(y0 - 40, 180, GAME_H - 160);
       const out = rx > GAME_W + 40 || rx < -40;
       this.offArrow.setVisible(out);
       this.offTxt.setVisible(out);
@@ -925,9 +1032,9 @@ class GameScene extends Phaser.Scene {
       this.time.paused = true; // contagem e renascimento esperam a pausa acabar
     }
     const D = 400;
-    const dim = this.add.rectangle(0, 0, GAME_W, GAME_H, COL.ink, 0.5).setOrigin(0).setScrollFactor(0).setDepth(D).setInteractive();
-    const pn = this.add.image(GAME_W / 2, GAME_H / 2, Art.panel(this, 100, 92, COL.cream)).setScale(PX).setScrollFactor(0).setDepth(D);
-    const tt = UI.text(this, GAME_W / 2, GAME_H / 2 - 150, this.multi ? "MENU" : "PAUSA", 48, "#ffffff", { fixed: true, depth: D });
+    const dim = this.add.rectangle(-2000, -2000, 6000, 6000, COL.ink, 0.5).setOrigin(0).setScrollFactor(0).setDepth(D).setInteractive();
+    const pn = this.add.image(GAME_W / 2, GAME_H / 2, Art.panel(this, 100, 98, COL.cream)).setScale(PX).setScrollFactor(0).setDepth(D);
+    const tt = UI.text(this, GAME_W / 2, GAME_H / 2 - 158, this.multi ? "MENU" : "PAUSA", 48, "#ffffff", { fixed: true, depth: D });
     const items = [dim, pn, tt];
     const b = (y, label, col, fn) => {
       const bt = UI.button(this, GAME_W / 2, GAME_H / 2 + y, label, { w: 76, h: 13, color: col, size: 28, onClick: fn, fixed: true, depth: D + 1 });
@@ -949,8 +1056,8 @@ class GameScene extends Phaser.Scene {
     } else {
       b(-84, "CONTINUAR", COL.green, () => this.togglePause());
       b(-14, "REINICIAR", COL.yellow, () => this.restart());
-      b(56, "FASES", COL.blue, () => UI.go(this, "Levels"));
-      b(126, shakeLbl(), COL.grey, toggleShake);
+      b(56, shakeLbl(), COL.grey, toggleShake);
+      b(126, "SAIR", COL.red, () => UI.go(this, "Menu"));
     }
     const nav = UI.keyNav(this, items.filter((o) => o.activate), { fixed: true, depth: D + 1, keys: ["Enter"] });
     items.push({ destroy: () => nav.destroy() });
@@ -959,13 +1066,14 @@ class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: pn, scale: PX, duration: 220, ease: "Back.easeOut" });
   }
 
+  // mesma pista de novo, para tentar melhorar o tempo contra o fantasma
   restart() {
-    UI.go(this, "Game", { mode: "solo", biome: this.biomeKey });
+    UI.go(this, "Game", { mode: "solo", biome: this.biomeKey, seed: this.seed });
   }
 
   showMessage(msg, cb) {
     const D = 600;
-    this.add.rectangle(0, 0, GAME_W, GAME_H, COL.ink, 0.55).setOrigin(0).setScrollFactor(0).setDepth(D).setInteractive();
+    this.add.rectangle(-2000, -2000, 6000, 6000, COL.ink, 0.55).setOrigin(0).setScrollFactor(0).setDepth(D).setInteractive();
     this.add.image(GAME_W / 2, GAME_H / 2, Art.panel(this, 130, 50, COL.cream)).setScale(PX).setScrollFactor(0).setDepth(D);
     UI.text(this, GAME_W / 2, GAME_H / 2 - 30, msg, 28, "#ffffff", { fixed: true, depth: D });
     const ok = UI.button(this, GAME_W / 2, GAME_H / 2 + 50, "OK", { w: 40, h: 13, color: COL.yellow, size: 28, onClick: cb, fixed: true, depth: D + 1 });
@@ -974,15 +1082,16 @@ class GameScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------
-  resultsPanel(title, titleColor, h = 120) {
+  resultsPanel(title, titleColor, h = 120, w = 140) {
     const D = 500;
-    const dim = this.add.rectangle(0, 0, GAME_W, GAME_H, COL.ink, 0).setOrigin(0).setScrollFactor(0).setDepth(D).setInteractive();
+    const dim = this.add.rectangle(-2000, -2000, 6000, 6000, COL.ink, 0).setOrigin(0).setScrollFactor(0).setDepth(D).setInteractive();
     this.tweens.add({ targets: dim, fillAlpha: 0.45, duration: 300 });
     const c = this.add.container(GAME_W / 2, GAME_H / 2 + 20).setScrollFactor(0).setDepth(D + 1);
-    c.add(this.add.image(0, 0, Art.panel(this, 140, h, COL.cream)).setScale(PX));
+    c.add(this.add.image(0, 0, Art.panel(this, w, h, COL.cream)).setScale(PX));
     const tt = UI.text(this, 0, -(h * PX) / 2 + 6, title, 56, titleColor);
     c.add(tt);
     this.tweens.add({ targets: tt, angle: { from: -3, to: 3 }, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    this.resultsC = c;
     c.y = GAME_H + 400;
     this.tweens.add({ targets: c, y: GAME_H / 2 + 20, duration: 600, ease: "Back.easeOut" });
     return c;
@@ -992,18 +1101,18 @@ class GameScene extends Phaser.Scene {
     const B = this.B,
       time = this.finishTime;
     const par = B.par || Math.round(this.terrain.finishX / 300);
-    const got = [true, this.crashes === 0, time <= par];
+    const got = [true, this.lives === LIVES, time <= par];
     const nStars = got.filter(Boolean).length;
     // salvar
-    const best = Save.get("best");
+    const best = Save.get("best2");
     const isRecord = best[B.key] == null || time < best[B.key];
     if (isRecord) {
       best[B.key] = Math.round(time * 100) / 100;
-      Save.set("best", best);
+      Save.set("best2", best);
     }
-    // fantasma antigo (formato com bug) é substituído pela corrida atual
+    // o fantasma é da pista atual: guarda a melhor corrida nesta semente
     const g0 = Save.ghost(B.key);
-    if (isRecord || !g0 || g0.v !== 2 || g0.seed !== this.seed) Save.ghost(B.key, { v: 2, seed: this.seed, f: this.rec });
+    if (!g0 || g0.v !== 3 || g0.seed !== this.seed || time < g0.time) Save.ghost(B.key, { v: 3, seed: this.seed, time, f: this.rec });
     const stars = Save.get("stars");
     stars[B.key] = Math.max(stars[B.key] || 0, nStars);
     Save.set("stars", stars);
@@ -1012,8 +1121,8 @@ class GameScene extends Phaser.Scene {
     const newUnlock = idx + 2 > Save.get("unlocked") && idx + 1 < BIOME_ORDER.length;
     Save.set("unlocked", Math.max(Save.get("unlocked"), idx + 2));
 
-    const c = this.resultsPanel("ENTREGUE!", "#b4f08a", 124);
-    const labels = ["ENTREGUE", "SEM QUEBRAR", "ATÉ " + fmtTime(par).slice(1)];
+    const c = this.resultsPanel("ENTREGUE!", "#b4f08a", Screen.portrait ? 160 : 124, 164);
+    const labels = ["ENTREGUE", "3 VIDAS", "ATÉ " + fmtTime(par).slice(1)];
     got.forEach((g, i) => {
       const x = (i - 1) * 150;
       const s = this.add.image(x, -110, "star_off").setScale(PX * 1.4);
@@ -1024,9 +1133,7 @@ class GameScene extends Phaser.Scene {
           s.setTexture("star_on").setScale(PX * 3);
           this.tweens.add({ targets: s, scale: PX * 1.4, angle: 360, duration: 380, ease: "Back.easeOut" });
           Sfx.play("star");
-          const wp = { x: GAME_W / 2 + x, y: GAME_H / 2 + 20 - 110 };
-          const cam = this.cameras.main;
-          this.sparkle.explode(10, wp.x + cam.scrollX, wp.y + cam.scrollY);
+          this.sparkle.explode(10, ...this.toWorld(GAME_W / 2 + x, GAME_H / 2 + 20 - 110));
         });
     });
     const line = (y, a, b, col = COL.inkS) => {
@@ -1036,7 +1143,7 @@ class GameScene extends Phaser.Scene {
     line(0, "TEMPO", fmtTime(time));
     line(40, "RECORDE", fmtTime(best[B.key]), isRecord ? "#e0607d" : COL.inkS);
     line(80, "MOEDAS", `+${this.coinsGot}  (de ${this.terrain.totalCoins})`, "#e0a838");
-    line(120, "QUEDAS", String(this.crashes));
+    line(120, "VIDAS", this.lives + " de " + LIVES);
     if (isRecord) {
       const nr = UI.text(this, 210, -175, "NOVO RECORDE!", 20, "#ffd75e");
       nr.setAngle(12);
@@ -1044,50 +1151,88 @@ class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: nr, scale: 1.15, duration: 350, yoyo: true, repeat: -1 });
     }
     if (newUnlock) this.time.delayedCall(1900, () => UI.toast(this, "NOVA FASE LIBERADA!", "#ffd75e", 32, 90, 1400));
-    const by = 200;
     const next = BIOME_ORDER[idx + 1];
-    const bR = UI.button(this, -168, by, "REPETIR", { w: 44, h: 12, color: COL.yellow, size: 20, onClick: () => this.restart() });
-    const bF = UI.button(this, 0, by, "FASES", { w: 36, h: 12, color: COL.blue, size: 20, onClick: () => UI.go(this, "Levels") });
-    const bN = next
-      ? UI.button(this, 168, by, "PRÓXIMA", { w: 44, h: 12, color: COL.green, size: 20, onClick: () => UI.go(this, "Game", { mode: "solo", biome: next }) })
-      : UI.button(this, 168, by, "MENU", { w: 44, h: 12, color: COL.pink, size: 20, onClick: () => UI.go(this, "Menu") });
-    c.add([bR, bF, bN]);
-    // Enter = próxima, R = repetir (só Enter: Espaço é o acelerador)
-    this.nav = UI.keyNav(this, [bR, bF, bN], { fixed: true, depth: 520, keys: ["Enter"], defaultIndex: 2, arrow: "top" });
+    const solo = (biome) => UI.go(this, "Game", { mode: "solo", biome });
+    this.resultButtons(c, [
+      ["REPETIR", COL.yellow, () => this.restart()],
+      ["NOVA PISTA", COL.pink, () => solo(B.key)],
+      ["FASES", COL.blue, () => UI.go(this, "Levels")],
+      next ? ["PRÓXIMA", COL.green, () => solo(next)] : ["MENU", COL.green, () => UI.go(this, "Menu")],
+    ]);
+  }
+
+  // botões do resultado: em linha deitado, 2 x 2 (maiores) em pé
+  resultButtons(c, defs) {
+    const tall = Screen.portrait;
+    const btns = defs.map(([label, color, onClick], i) => {
+      const x = tall ? ((i % 2) - 0.5) * 300 : (i - (defs.length - 1) / 2) * 154;
+      const y = tall ? 188 + (i >> 1) * 82 : 200;
+      // fixed: sem isso o clique é testado na posição do mundo e nunca acerta
+      return UI.button(this, x, y, label, { w: tall ? 70 : 36, h: tall ? 16 : 12, color, size: tall ? 24 : 16, onClick, fixed: true });
+    });
+    c.add(btns);
+    // Enter = último botão, R = repetir (só Enter: Espaço é o acelerador)
+    this.nav = UI.keyNav(this, btns, { fixed: true, depth: 520, keys: ["Enter"], defaultIndex: defs.length - 1, arrow: "top", autoFocus: !tall });
     this.resultsReady = true;
+  }
+
+  soloGameOver() {
+    Save.set("coins", Save.get("coins") + this.coinsGot);
+    const c = this.resultsPanel("FIM DE JOGO!", "#ff9a9a", Screen.portrait ? 160 : 124, 164);
+    c.add(this.add.image(0, -110, `pet_${this.truck.view.pet}_s`).setScale(PX * 2));
+    const pct = Math.round(clamp(this.truck.x / this.terrain.finishX, 0, 1) * 100);
+    const line = (y, a, b, col = COL.inkS) => {
+      c.add(UI.text(this, -200, y, a, 24, "#8a809a", { ox: 0, stroke: 0, shadow: false }));
+      c.add(UI.text(this, 200, y, b, 24, col, { ox: 1, stroke: 0, shadow: false }));
+    };
+    c.add(UI.text(this, 0, -30, "VOCÊ PERDEU AS 3 VIDAS", 20, COL.inkS, { stroke: 0, shadow: false }));
+    line(20, "CAMINHO", pct + "%");
+    line(60, "TEMPO", fmtTime(this.raceTime));
+    line(100, "MOEDAS", "+" + this.coinsGot, "#e0a838");
+    this.resultButtons(c, [
+      ["SAIR", COL.red, () => UI.go(this, "Menu")],
+      ["FASES", COL.blue, () => UI.go(this, "Levels")],
+      ["NOVA PISTA", COL.pink, () => UI.go(this, "Game", { mode: "solo", biome: this.biomeKey })],
+      ["REPETIR", COL.green, () => this.restart()],
+    ]);
   }
 
   multiResults() {
     if (this.resultsShown) return;
     this.resultsShown = true;
-    const win = this.finishTime != null && (!this.oppFinished || this.finishTime <= this.oppTime);
+    // quem entrega vence; sem vidas perde; os dois sem vidas, vale a distância
+    const mineP = this.truck.x / this.terrain.finishX;
+    const win =
+      this.finishTime != null
+        ? !this.oppFinished || this.finishTime <= this.oppTime
+        : this.oppOut && !this.oppFinished && (!this.out || mineP > this.oppProgress);
     if (!win && this.finishTime != null) Sfx.play("lose");
     Save.set("coins", Save.get("coins") + this.coinsGot);
     const c = this.resultsPanel(win ? "VOCÊ VENCEU!" : "VOCÊ PERDEU!", win ? "#b4f08a" : "#ff9a9a", 118);
     if (win) {
       this.time.delayedCall(300, () => {
-        const cam = this.cameras.main;
-        this.confetti.explode(80, cam.scrollX + GAME_W / 2, cam.scrollY + 120);
+        this.confetti.explode(80, ...this.toWorld(GAME_W / 2, 120));
       });
     }
-    const cup = this.add.image(0, -110, win ? "star_on" : "cat_s").setScale(PX * 1.6);
+    const cup = this.add.image(0, -110, win ? "star_on" : `pet_${this.truck.view.pet}_s`).setScale(PX * 1.6);
     c.add(cup);
     this.tweens.add({ targets: cup, y: -120, duration: 500, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
     const line = (y, a, b, col = COL.inkS) => {
       c.add(UI.text(this, -200, y, a, 24, "#8a809a", { ox: 0, stroke: 0, shadow: false }));
       c.add(UI.text(this, 200, y, b, 24, col, { ox: 1, stroke: 0, shadow: false }));
     };
-    const mine = this.finishTime != null ? fmtTime(this.finishTime) : Math.round(clamp(this.truck.x / this.terrain.finishX, 0, 1) * 100) + "% do caminho";
-    const theirs = this.oppFinished ? fmtTime(this.oppTime) : Math.round(clamp(this.oppProgress, 0, 1) * 100) + "% do caminho";
+    const mine = this.finishTime != null ? fmtTime(this.finishTime) : this.out ? "sem vidas" : Math.round(clamp(this.truck.x / this.terrain.finishX, 0, 1) * 100) + "% do caminho";
+    const theirs = this.oppFinished ? fmtTime(this.oppTime) : this.oppOut ? "sem vidas" : Math.round(clamp(this.oppProgress, 0, 1) * 100) + "% do caminho";
     line(-30, "VOCÊ", mine, win ? "#45a95a" : COL.inkS);
     line(10, Net.opp.nick.toUpperCase(), theirs, win ? COL.inkS : "#45a95a");
     line(50, "MOEDAS", "+" + this.coinsGot, "#e0a838");
-    line(90, "QUEDAS", String(this.crashes));
+    line(90, "VIDAS", this.lives + " de " + LIVES);
     this.rematchInfo = UI.text(this, 0, 122, this.oppRematch ? "O RIVAL QUER REVANCHE!" : "", 16, "#e0607d", { stroke: 0, shadow: false });
     c.add(this.rematchInfo);
-    this.rematchBtn = UI.button(this, -110, 196, "REVANCHE", { w: 56, h: 12, color: COL.green, size: 20, onClick: (b) => this.askRematch(b) });
+    this.rematchBtn = UI.button(this, -110, 196, "REVANCHE", { w: 56, h: 12, color: COL.green, size: 20, onClick: (b) => this.askRematch(b), fixed: true });
     c.add(this.rematchBtn);
     const exitBtn = UI.button(this, 110, 196, "SAIR", {
+      fixed: true,
       w: 44,
       h: 12,
       color: COL.red,

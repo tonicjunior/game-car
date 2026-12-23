@@ -104,7 +104,13 @@ const Net = {
     if (!d || typeof d !== "object") return;
     switch (d.t) {
       case "invite":
-        if (this.conn || this.incoming || this.pending) {
+        if (d.v !== GAME_VERSION) {
+          c.send({ t: "reject", why: "version" });
+          setTimeout(() => c.close(), 300);
+          return;
+        }
+        // sem ninguém na sala para responder conta como ocupado
+        if (this.conn || this.incoming || this.pending || !(this.listeners.invite || []).length) {
           c.send({ t: "busy" });
           setTimeout(() => c.close(), 300);
           return;
@@ -116,6 +122,11 @@ const Net = {
       case "accept":
         if (c !== this.pending) return;
         this.pending = null;
+        if (d.v !== GAME_VERSION) {
+          c.close();
+          this.emit("rejected", { reason: "version" });
+          return;
+        }
         this.conn = c;
         this.isHost = false;
         this.opp = { nick: String(d.nick || "Rival").slice(0, 14), color: d.color || "azul" };
@@ -126,7 +137,7 @@ const Net = {
       case "busy":
         if (c !== this.pending) return;
         this.pending = null;
-        this.emit("rejected", { reason: d.t });
+        this.emit("rejected", { reason: d.why === "version" ? "version" : d.t });
         setTimeout(() => c.close(), 200);
         return;
     }
@@ -155,7 +166,7 @@ const Net = {
     const c = this.peer.connect(id, { reliable: true, serialization: "json" });
     this.pending = c;
     this.wire(c);
-    c.on("open", () => c.send({ t: "invite", nick: this.nick, color: Save.get("color") }));
+    c.on("open", () => c.send({ t: "invite", v: GAME_VERSION, nick: this.nick, color: Save.get("color") }));
     setTimeout(() => {
       if (this.pending === c && !c.open) {
         this.pending = null;
@@ -183,7 +194,7 @@ const Net = {
     this.conn = c;
     this.isHost = true;
     this.opp = this.incomingInfo || { nick: "Rival", color: "azul" };
-    c.send({ t: "accept", nick: this.nick, color: Save.get("color") });
+    c.send({ t: "accept", v: GAME_VERSION, nick: this.nick, color: Save.get("color") });
     this.unregister();
     return true;
   },
@@ -201,6 +212,13 @@ const Net = {
         this.conn.send(obj);
       } catch (e) {}
     }
+  },
+  // sorteio da próxima corrida, feito só pelo anfitrião. O traçado vai pronto
+  // para o rival (não só a semente): os dois correm no mesmo chão, ponto a ponto
+  drawTrack() {
+    const biome = BIOME_ORDER[Math.floor(Math.random() * BIOME_ORDER.length)];
+    const seed = Track.randomSeed();
+    return { t: "start", biome, seed, track: Track.build(BIOMES[biome], seed) };
   },
   leave() {
     if (this.conn) {
@@ -227,6 +245,7 @@ const Net = {
     this.registered = true;
     return this.api(`/cadastro?nickname=${encodeURIComponent(this.nick)}&id=${encodeURIComponent(this.id)}`).catch(() => {});
   },
+
   unregister() {
     if (!this.id || !this.registered) return;
     this.registered = false;
@@ -234,11 +253,14 @@ const Net = {
       fetch(`${this.API}/delete?id=${encodeURIComponent(this.id)}`, { keepalive: true }).catch(() => {});
     } catch (e) {}
   },
+  // jogadores online, menos eu: compara só o código, o apelido não importa
   async list() {
     const data = await this.api("/buscar");
+    const mine = String(this.code || "").toUpperCase();
     return (Array.isArray(data) ? data : [])
-      .filter((u) => u && typeof u.id === "string" && u.id.startsWith(this.PREFIX) && u.id !== this.id)
-      .map((u) => ({ id: u.id, code: u.id.slice(this.PREFIX.length), nick: String(u.nickname || "???").slice(0, 14) }));
+      .filter((u) => u && typeof u.id === "string" && u.id.trim().startsWith(this.PREFIX))
+      .map((u) => ({ id: u.id, code: u.id.trim().slice(this.PREFIX.length).toUpperCase(), nick: String(u.nickname || "???").slice(0, 14) }))
+      .filter((u) => u.code !== mine);
   },
 };
 

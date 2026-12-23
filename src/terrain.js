@@ -64,12 +64,154 @@ const TerrainPaint = {
   },
 };
 
+// ============================================================
+//  Traçado: a mesma semente gera sempre a mesma pista (é assim que os
+//  dois jogadores correm no mesmo chão). Só dados, sem desenho nem física:
+//  serve para o terreno e para a miniatura mostrada no sorteio.
+// ============================================================
+
+// Cada pista sorteia um estilo, que muda a chance de cada trecho aparecer
+const TRACK_STYLES = [
+  { key: "colinas", name: "Sobe e Desce", w: { hill: 5, ramp: 1.5, bumps: 1.5, valley: 2, mesa: 1, stairs: 1 } },
+  { key: "rampas", name: "Festival de Rampas", w: { hill: 2, ramp: 5, bumps: 1, valley: 1, mesa: 1, stairs: 1 } },
+  { key: "calombos", name: "Estrada Esburacada", w: { hill: 2, ramp: 1.5, bumps: 5, valley: 1, mesa: 1, stairs: 1 } },
+  { key: "vales", name: "Vales Profundos", w: { hill: 2, ramp: 1.5, bumps: 1, valley: 5, mesa: 1.5, stairs: 1 } },
+  { key: "degraus", name: "Escadaria Maluca", w: { hill: 1.5, ramp: 1.5, bumps: 1, valley: 1, mesa: 3, stairs: 4 } },
+  { key: "mistura", name: "Tudo Misturado", w: { hill: 2, ramp: 2, bumps: 2, valley: 2, mesa: 2, stairs: 2 } },
+];
+
+const Track = {
+  randomSeed() {
+    return Math.floor(Math.random() * 1e9);
+  },
+
+  build(B, seed) {
+    const rng = mulberry32(seed);
+    const T = TERRAIN,
+      L = B.length;
+    const style = TRACK_STYLES[Math.floor(rng() * TRACK_STYLES.length)];
+    const pts = [
+      { x: -900, y: T.BASE, m: "lin" },
+      { x: 650, y: T.BASE, m: "lin" },
+    ];
+    const checkpointXs = [];
+    const cpTargets = [0.25, 0.5, 0.75].map((f) => f * L);
+    let x = 650,
+      y = T.BASE;
+    const push = (dx, dy, m) => {
+      x += dx;
+      y = clamp(y + dy, T.YMIN, T.YMAX);
+      pts.push({ x, y, m });
+    };
+    const rnd = (a, b) => a + rng() * (b - a);
+    // a inclinação máxima de uma curva "cos" é (altura / comprimento) * PI/2;
+    // passar do limite do mundo deixaria o caminhão preso, sem força para subir
+    const curve = (dy, len = 0) => {
+      const real = clamp(y + dy, T.YMIN, T.YMAX) - y;
+      push(Math.max(len, (Math.abs(real) * Math.PI) / 2 / B.maxSlope), real, "cos");
+    };
+    // vai para o lado com mais espaço, para a pista não grudar nos limites
+    const side = () => (rng() < (y - T.YMIN) / (T.YMAX - T.YMIN) ? -1 : 1);
+
+    const parts = {
+      hill: (amp) => {
+        curve(side() * rnd(0.45, 1) * amp, rnd(170, 330));
+      },
+      ramp: (amp, d) => {
+        const h = Math.min(rnd(34, 58) * B.ramp + 34 * d * B.ramp, y - T.YMIN);
+        if (h < 25) return curve(rnd(0.5, 1) * amp, 200);
+        push(Math.max(110, h / B.maxSlope), -h, "lin");
+        curve(h + rnd(20, 60) * B.ramp, rnd(210, 280));
+        push(rnd(150, 220), 0, "lin"); // espaço para pousar e se recompor
+      },
+      bumps: (amp, d) => {
+        const n = 3 + Math.floor(rng() * 3);
+        const bh = rnd(12, 18) + B.bump * d;
+        const len = rnd(95, 130);
+        const s = side();
+        for (let i = 0; i < n; i++) curve((i % 2 ? -s : s) * bh, len);
+      },
+      valley: (amp) => {
+        const dv = Math.min(rnd(0.6, 1.1) * amp, T.YMAX - y);
+        if (dv < 30) return curve(-rnd(0.5, 1) * amp, 200);
+        curve(dv, 180);
+        curve(-dv * rnd(0.7, 1), 180);
+      },
+      mesa: (amp) => {
+        const s = side();
+        const h = rnd(0.5, 0.9) * amp;
+        curve(s * h, 130);
+        push(rnd(110, 200), 0, "lin");
+        curve(-s * h, 130);
+      },
+      stairs: (amp) => {
+        const n = 2 + Math.floor(rng() * 3);
+        const s = side();
+        for (let i = 0; i < n; i++) {
+          curve(s * rnd(0.3, 0.45) * amp, 100);
+          push(rnd(70, 110), 0, "lin");
+        }
+      },
+    };
+    let last = null,
+      streak = 0;
+    const pick = () => {
+      const keys = Object.keys(style.w).filter((k) => k !== last || k === "hill");
+      let r = rng() * keys.reduce((s, k) => s + style.w[k], 0);
+      for (const k of keys) if ((r -= style.w[k]) < 0) return k;
+      return keys[keys.length - 1];
+    };
+
+    while (x < L - 1000) {
+      if (cpTargets.length && x >= cpTargets[0]) {
+        cpTargets.shift();
+        push(320, 0, "lin");
+        checkpointXs.push(x - 170);
+        streak = 0;
+        last = null;
+        continue;
+      }
+      // a cada 3 trechos fortes, um respiro
+      if (streak >= 3) {
+        push(rnd(160, 260), 0, "lin");
+        streak = 0;
+        continue;
+      }
+      const d = x / L; // fica mais difícil perto do fim
+      last = pick();
+      parts[last](lerp(B.amp[0], B.amp[1], d), d);
+      streak++;
+    }
+    // reta final até a casa
+    curve(T.BASE - y, Math.max(250, L - 260 - x));
+    push(Math.max(L + 2600 - x, 2600), 0, "lin");
+    return { pts, checkpointXs, style };
+  },
+
+  heightAt(p, x) {
+    if (x <= p[0].x) return p[0].y;
+    let lo = 0,
+      hi = p.length - 1;
+    if (x >= p[hi].x) return p[hi].y;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (p[mid].x <= x) lo = mid;
+      else hi = mid;
+    }
+    const a = p[lo],
+      b = p[hi];
+    const t = (x - a.x) / (b.x - a.x);
+    if (b.m === "lin") return lerp(a.y, b.y, t);
+    return lerp(a.y, b.y, (1 - Math.cos(t * Math.PI)) * 0.5);
+  },
+};
+
 class Terrain {
   constructor(scene, B, seed, opts = {}) {
     this.scene = scene;
     this.B = B;
     this.seed = seed;
-    this.rng = mulberry32(seed);
+    this.track = opts.track || Track.build(B, seed);
     this.finishX = B.length;
     this.endX = this.finishX + 2400;
     this.x0 = -900;
@@ -85,86 +227,14 @@ class Terrain {
 
   // ---------- geração ----------
   genControl() {
-    const rng = this.rng,
-      B = this.B,
-      L = this.finishX;
-    const T = TERRAIN;
-    const pts = [
-      { x: this.x0, y: T.BASE, m: "lin" },
-      { x: 650, y: T.BASE, m: "lin" },
-    ];
-    let x = 650,
-      y = T.BASE;
-    const push = (dx, dy, m) => {
-      x += dx;
-      y = clamp(y + dy, T.YMIN, T.YMAX);
-      pts.push({ x, y, m });
-    };
-    const cpTargets = [0.25, 0.5, 0.75].map((f) => f * L);
-    this.checkpointXs = [];
-    let lastRamp = 0;
-    while (x < L - 900) {
-      if (cpTargets.length && x >= cpTargets[0]) {
-        cpTargets.shift();
-        push(320, 0, "lin");
-        this.checkpointXs.push(x - 170);
-        continue;
-      }
-      const d = x / L;
-      const amp = lerp(B.amp[0], B.amp[1], d);
-      const K = B.slopeK || 2.6; // comprimento mínimo por altura (limita a inclinação)
-      const r = rng();
-      if (r < 0.5) {
-        // colina suave
-        const dy = (rng() * 2 - 1) * amp;
-        const len = Math.max(200 + rng() * 220, Math.abs(dy) * K);
-        push(len, dy, "cos");
-      } else if (r < 0.7 && d > 0.05 && x - lastRamp > 700) {
-        // rampa de salto
-        const R = B.ramp || 1;
-        const h = (40 + rng() * 30 + 40 * d) * R;
-        push(Math.max(120 + rng() * 40, h * 1.6), -h, "lin");
-        const drop = h + (40 + rng() * 60) * R;
-        push(Math.max(170 + rng() * 60, drop * (1.7 + (1 - R) * 1.8)), drop, "cos");
-        push(180 + rng() * 80, (rng() - 0.5) * 30, "cos");
-        lastRamp = x;
-      } else if (r < 0.84) {
-        // calombos
-        const n = 3 + Math.floor(rng() * 3);
-        const bh = 12 + rng() * 8 + 18 * d;
-        for (let i = 0; i < n; i++) push(Math.max(90 + rng() * 30, bh * K * 1.1), (i % 2 ? 1 : -1) * bh, "cos");
-      } else if (r < 0.92) {
-        // vale
-        const dv = 50 + rng() * amp;
-        push(Math.max(180, dv * K), dv, "cos");
-        push(Math.max(180, dv * K), -dv, "cos");
-      } else {
-        push(220 + rng() * 120, 0, "lin");
-      }
-    }
-    // reta final até a casa
-    push(Math.max(250, L - 260 - x), 0, "cos");
-    push(this.endX - x + 200, 0, "lin");
-    this.pts = pts;
+    const tr = this.track;
+    this.pts = tr.pts;
+    this.checkpointXs = tr.checkpointXs;
+    this.style = tr.style;
   }
 
   rawHeight(x) {
-    const p = this.pts;
-    if (x <= p[0].x) return p[0].y;
-    let lo = 0,
-      hi = p.length - 1;
-    if (x >= p[hi].x) return p[hi].y;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (p[mid].x <= x) lo = mid;
-      else hi = mid;
-    }
-    const a = p[lo],
-      b = p[hi];
-    const t = (x - a.x) / (b.x - a.x);
-    if (b.m === "lin") return lerp(a.y, b.y, t);
-    const k = (1 - Math.cos(t * Math.PI)) * 0.5;
-    return lerp(a.y, b.y, k);
+    return Track.heightAt(this.pts, x);
   }
 
   sample() {

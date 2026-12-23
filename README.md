@@ -1,6 +1,6 @@
 # Carga Frágil 🚚🎂
 
-Um jogo de entregas sobre rodas em pixel art! Você é um gatinho entregador dirigindo um caminhãozinho por colinas, neve e dunas — e precisa levar a encomenda **inteira** até a casa do cliente. Acelere, equilibre, voe nas rampas… e pouse com carinho.
+Um jogo de entregas sobre rodas em pixel art! Você é um bichinho entregador dirigindo um caminhãozinho por colinas, neve e dunas — e precisa levar a encomenda **inteira** até a casa do cliente. Acelere, equilibre, voe nas rampas… e pouse com carinho.
 
 ## Links para Jogar
 
@@ -17,19 +17,20 @@ Um jogo de entregas sobre rodas em pixel art! Você é um gatinho entregador dir
 
 | Ação | Teclado | Mouse / Toque |
 | --- | --- | --- |
-| Acelerar | `Espaço`, `→`, `D`, `W` | Segure em qualquer lugar da tela ou no pedal verde |
-| Frear / ré | `←`, `A`, `S` | Pedal vermelho |
-| Girar no ar | Acelerar = empina para trás · Frear = inclina para frente | idem |
+| Acelerar | Segure `Espaço`, `→`, `D`, `W` ou `↑` | Segure em qualquer lugar da tela |
+| Frear | Solte a tecla | Solte |
+| Girar no ar | Segurar = empina · Soltar = baixa a frente | idem |
 | Pausar | `Esc` ou `P` | Botão de pausa |
 | Reiniciar (solo) | `R` | Menu de pausa |
 | Menus e resultados | Setas escolhem, `Enter` confirma | Clique / toque |
 
 No menu de pausa dá para desligar o **tremor da câmera** (acessibilidade).
 
-- **Equilíbrio**: a bolha do nível mostra como a carga está na caçamba. Se ela escorregar e tocar o chão, ou se o caminhão capotar, você volta ao último checkpoint.
-- **Carga frágil**: pousos fortes racham a encomenda. Três rachaduras e ela quebra!
+- **Equilíbrio**: se a carga começar a tombar, aparece um aviso em cima dela e o motorista faz cara de susto. Se ela tocar o chão, ou se o caminhão capotar, você volta ao último checkpoint.
+- **3 vidas**: deixar a carga cair, capotar ou dar um pouso forte (a encomenda racha) gasta uma vida. Sem vidas, a entrega acaba; no multiplayer, a vitória é do rival.
 - **Voo perfeito**: passe mais de 0,8 s no ar e pouse suave para ganhar moedas bônus.
-- **Estrelas**: entregar, entregar sem quebrar nada e entregar dentro do tempo-alvo.
+- **Estrelas**: entregar, entregar com as 3 vidas e entregar dentro do tempo-alvo.
+- **Celular e desktop**: funciona em pé ou deitado, e dá para girar o aparelho no meio da corrida.
 
 ## Modos
 
@@ -37,12 +38,13 @@ No menu de pausa dá para desligar o **tremor da câmera** (acessibilidade).
   - 🌸 **Campo Florido** — Bolo de Morango
   - ❄️ **Pico Nevado** — Presente de Natal (chão escorregadio!)
   - 🌵 **Dunas do Sol** — Ovos Caipiras (rampas maiores)
-  - O seu melhor tempo vira um **fantasma** que corre com você na próxima tentativa.
+  - A pista é **sorteada a cada entrega**: muda o relevo e o estilo (rampas, vales, calombos, degraus...). Um mapa mostra o traçado antes da largada.
+  - **Repetir** corre de novo na mesma pista, contra o **fantasma** da sua melhor corrida nela. **Nova pista** sorteia outra.
 - **Multiplayer P2P** — corrida em tempo real na mesma pista (sorteada pelo anfitrião):
   1. Digite um apelido.
   2. Desafie alguém da lista de jogadores online **ou** mande seu código de 5 letras / link para um amigo.
-  3. O outro aceita, os dois carregam a pista e largam juntos na contagem. Quem entregar primeiro vence. Dá para pedir **revanche**.
-- **Garagem** — gaste as moedas coletadas para comprar novas cores de caminhão.
+  3. O outro aceita, uma roleta sorteia a pista na tela dos dois, e eles largam juntos na contagem. Quem entregar primeiro vence. Dá para pedir **revanche**.
+- **Garagem** — gaste as moedas em novos carrinhos, cada um com seu motorista: gato, pinguim, sapo, vira-lata, coelha e raposa. É só visual: todos correm igual.
 
 ## Técnico
 
@@ -62,7 +64,7 @@ src/terrain.js      geração do terreno por semente, física e decoração
 src/vehicle.js      caminhão (física + visual) e oponente/fantasma
 src/net.js          PeerJS + API de lobby
 src/lobby.js        telas do lobby multiplayer
-src/scenes/*.js     Boot, Menu, Fases, Garagem e Jogo
+src/scenes/*.js     Boot, Menu, Fases, Garagem, Sorteio e Jogo
 ```
 
 ## Como Rodar

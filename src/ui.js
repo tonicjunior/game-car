@@ -20,6 +20,8 @@ const UI = {
     if (o.shadow !== false) t.setShadow(0, Math.max(2, Math.round(size / 10)), o.strokeColor || COL.inkS, 0, true, true);
     if (o.depth != null) t.setDepth(o.depth);
     if (o.fixed) t.setScrollFactor(0);
+    // fit: encolhe para caber na largura da tela
+    if (o.fit && t.width > GAME_W - 32) t.setFontSize(Math.floor((size * (GAME_W - 32)) / t.width));
     return t;
   },
 
@@ -276,7 +278,7 @@ const UI = {
 
   // aviso grande que entra pelo topo
   toast(scene, str, color = "#ffd75e", size = 40, y = 190, hold = 900) {
-    const t = UI.text(scene, GAME_W / 2, -60, str, size, color, { fixed: true, depth: 900 });
+    const t = UI.text(scene, GAME_W / 2, -60, str, size, color, { fixed: true, depth: 900, fit: true });
     scene.tweens.add({
       targets: t,
       y,
@@ -331,8 +333,10 @@ class Backdrop {
     }
     // sol
     const big = B.key === "deserto";
+    const extra = GAME_H - 720; // telas altas: o céu cresce, o horizonte desce
+    this.extra = extra;
     const sx = opts.sunX || (big ? GAME_W * 0.68 : GAME_W * 0.8),
-      sy = opts.sunY || (big ? 250 : 130);
+      sy = opts.sunY || (big ? 250 : 130) + extra * 0.3;
     this.sunGlow = scene.add
       .image(sx, sy, "sun_glow")
       .setScale(PX * (big ? 2.6 : 1.7))
@@ -349,9 +353,9 @@ class Backdrop {
     scene.tweens.add({ targets: this.sunGlow, alpha: 0.18, scale: this.sunGlow.scale * 1.12, duration: 2200, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
     this.sunBaseY = sy;
     // nuvens
-    this.clouds1 = scene.add.tileSprite(0, 40, GAME_W / PX, 44, "clouds_" + B.key).setOrigin(0, 0).setScale(PX).setScrollFactor(0).setDepth(2);
+    this.clouds1 = scene.add.tileSprite(0, 40, Math.ceil(GAME_W / PX), 44, "clouds_" + B.key).setOrigin(0, 0).setScale(PX).setScrollFactor(0).setDepth(2);
     this.clouds2 = scene.add
-      .tileSprite(0, 210, GAME_W / 3, 44, "clouds_" + B.key)
+      .tileSprite(0, 210, Math.ceil(GAME_W / 3), 44, "clouds_" + B.key)
       .setOrigin(0, 0)
       .setScale(3)
       .setAlpha(0.75)
@@ -359,12 +363,12 @@ class Backdrop {
       .setDepth(2);
     this.clouds2.tilePositionX = 90;
     // montanhas e silhuetas
-    this.farBaseY = opts.farY != null ? opts.farY : 230;
-    this.nearBaseY = opts.nearY != null ? opts.nearY : 330;
-    this.far = scene.add.tileSprite(0, this.farBaseY, GAME_W / PX, 80, "far_" + B.key).setOrigin(0, 0).setScale(PX).setScrollFactor(0).setDepth(3);
-    this.farFill = scene.add.rectangle(0, 0, GAME_W, 900, B.far).setOrigin(0, 0).setScrollFactor(0).setDepth(3);
-    this.near = scene.add.tileSprite(0, this.nearBaseY, GAME_W / PX, 70, "near_" + B.key).setOrigin(0, 0).setScale(PX).setScrollFactor(0).setDepth(4);
-    this.nearFill = scene.add.rectangle(0, 0, GAME_W, 900, B.near).setOrigin(0, 0).setScrollFactor(0).setDepth(4);
+    this.farBaseY = opts.farY != null ? opts.farY : GAME_H * 0.58 - 188;
+    this.nearBaseY = opts.nearY != null ? opts.nearY : GAME_H * 0.58 - 88;
+    this.far = scene.add.tileSprite(0, this.farBaseY, Math.ceil(GAME_W / PX), 80, "far_" + B.key).setOrigin(0, 0).setScale(PX).setScrollFactor(0).setDepth(3);
+    this.farFill = scene.add.rectangle(0, 0, GAME_W, GAME_H + 600, B.far).setOrigin(0, 0).setScrollFactor(0).setDepth(3);
+    this.near = scene.add.tileSprite(0, this.nearBaseY, Math.ceil(GAME_W / PX), 70, "near_" + B.key).setOrigin(0, 0).setScale(PX).setScrollFactor(0).setDepth(4);
+    this.nearFill = scene.add.rectangle(0, 0, GAME_W, GAME_H + 600, B.near).setOrigin(0, 0).setScrollFactor(0).setDepth(4);
     this.drift = 0;
     this.ambient(opts);
     if (B.key === "campo" && !opts.noBirds) this.birds();
@@ -452,8 +456,8 @@ class Backdrop {
     this.farFill.y = fy + 79 * PX;
     this.near.y = ny;
     this.nearFill.y = ny + 69 * PX;
-    this.clouds1.y = 40 - dy * 0.04;
-    this.clouds2.y = 210 - dy * 0.06;
+    this.clouds1.y = 40 + this.extra * 0.2 - dy * 0.04;
+    this.clouds2.y = 210 + this.extra * 0.4 - dy * 0.06;
     this.sun.y = this.sunGlow.y = this.sunBaseY - dy * 0.03;
   }
 }

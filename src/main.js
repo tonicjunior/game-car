@@ -26,9 +26,28 @@ function startGame() {
         debug: false,
       },
     },
-    scene: [BootScene, MenuScene, LevelsScene, GarageScene, GameScene],
+    scene: [BootScene, MenuScene, LevelsScene, GarageScene, DrawScene, GameScene],
   });
 }
+
+// girou o celular ou mudou o tamanho da janela: refaz o layout da tela atual
+let resizeTimer = null;
+function onResize() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!window.game || !game.scene) return;
+    // com o lobby aberto a mudança costuma ser o teclado do celular
+    if (Lobby.isOpen) return onResize();
+    const sc = game.scene.getScenes(true)[0];
+    // no meio de uma troca de tela ou do sorteio, espera a próxima
+    if (!sc || sc._leaving || !sc.relayout) return onResize();
+    if (!Screen.apply()) return;
+    game.scale.setGameSize(GAME_W, GAME_H);
+    sc.relayout();
+  }, 200);
+}
+window.addEventListener("resize", onResize);
+window.addEventListener("orientationchange", onResize);
 
 (function waitFonts() {
   const timeout = new Promise((r) => setTimeout(r, 3000));
