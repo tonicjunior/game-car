@@ -212,20 +212,18 @@ const UI = {
     return scene.add.image(x, y, Art.panel(scene, w, h, col)).setScale(PX).setDepth(depth);
   },
 
-  // ícone clicável (sem fundo de botão)
-  iconButton(scene, x, y, key, onClick, opts = {}) {
-    const img = scene.add.image(x, y, key).setScale(opts.scale || PX).setDepth(opts.depth || 60);
-    if (opts.fixed !== false) img.setScrollFactor(0);
-    img.setInteractive({ useHandCursor: true });
-    img.on("pointerdown", (p, lx, ly, ev) => {
-      if (ev) ev.stopPropagation();
-      Sfx.unlock();
-      Sfx.play("click");
-      scene.tweens.add({ targets: img, scale: (opts.scale || PX) * 0.85, duration: 60, yoyo: true });
-      onClick(img);
-    });
-    img.on("pointerup", (p, lx, ly, ev) => ev && ev.stopPropagation());
-    return img;
+  // botões grandes de pausa e som, fáceis de acertar com o dedo
+  CORNER: { w: 21, h: 18, x: 58, y: 54, gap: 100 },
+  cornerButton(scene, slot, icon, color, onClick, opts = {}) {
+    const c = this.CORNER;
+    return this.button(scene, c.x + slot * c.gap, c.y, null, Object.assign({ w: c.w, h: c.h, color, icon, iconScale: 6, fixed: true, depth: 60, onClick }, opts));
+  },
+  soundButton(scene, slot, opts) {
+    const tex = () => (Sfx.muted ? "i_mute" : "i_sound");
+    return this.cornerButton(scene, slot, tex(), COL.pink, (b) => {
+      Sfx.setMuted(!Sfx.muted);
+      b.icon.setTexture(tex());
+    }, opts);
   },
 
   // ---------- transições em faixas ----------
@@ -331,6 +329,14 @@ class Backdrop {
       g.fillStyle(mixColor(B.sky[0], B.sky[1], i / (bands - 1)), 1);
       g.fillRect(0, Math.floor((i * GAME_H) / bands), GAME_W, Math.ceil(GAME_H / bands) + 1);
     }
+    if (B.moon) {
+      const rng = mulberry32(7);
+      for (let i = 0; i < 70; i++) {
+        g.fillStyle(0xffffff, 0.25 + rng() * 0.6);
+        const s = rng() < 0.2 ? 8 : 4;
+        g.fillRect(Math.floor((rng() * GAME_W) / 4) * 4, Math.floor((rng() * GAME_H * 0.5) / 4) * 4, s, s);
+      }
+    }
     // sol
     const big = B.key === "deserto";
     const extra = GAME_H - 720; // telas altas: o céu cresce, o horizonte desce
@@ -345,7 +351,7 @@ class Backdrop {
       .setScrollFactor(0)
       .setDepth(1);
     this.sun = scene.add
-      .image(sx, sy, "sun")
+      .image(sx, sy, B.moon ? "moon" : "sun")
       .setScale(PX * (big ? 2.2 : 1.4))
       .setTint(B.sun)
       .setScrollFactor(0)
@@ -371,7 +377,7 @@ class Backdrop {
     this.nearFill = scene.add.rectangle(0, 0, GAME_W, GAME_H + 600, B.near).setOrigin(0, 0).setScrollFactor(0).setDepth(4);
     this.drift = 0;
     this.ambient(opts);
-    if (B.key === "campo" && !opts.noBirds) this.birds();
+    if ((B.key === "campo" || B.birds) && !opts.noBirds) this.birds(B.birds || "bird");
     this.update(0, this.camBaseY, 0);
   }
 
@@ -404,6 +410,32 @@ class Backdrop {
         tint: B.ambientColors,
         alpha: { min: 0.6, max: 1 },
       };
+    else if (B.ambient === "ember")
+      // fagulhas subindo do chão
+      cfg = {
+        x: { min: 0, max: GAME_W + 200 },
+        y: GAME_H + 10,
+        speedY: { min: -150, max: -60 },
+        speedX: { min: -80, max: 10 },
+        scale: { min: 1, max: 3 },
+        lifespan: 7000,
+        frequency: 90,
+        tint: B.ambientColors,
+        alpha: { start: 1, end: 0 },
+      };
+    else if (B.ambient === "firefly")
+      // vaga-lumes: acendem e apagam
+      cfg = {
+        x: { min: 0, max: GAME_W + 100 },
+        y: { min: GAME_H * 0.25, max: GAME_H * 0.85 },
+        speedY: { min: -20, max: 20 },
+        speedX: { min: -50, max: 10 },
+        scale: { min: 1.5, max: 2.5 },
+        lifespan: 3200,
+        frequency: 130,
+        tint: B.ambientColors,
+        alpha: { values: [0, 0.9, 0.2, 0.9, 0] },
+      };
     else
       cfg = {
         x: GAME_W + 10,
@@ -422,7 +454,7 @@ class Backdrop {
     if (this.emitter.fastForward) this.emitter.fastForward(6000);
   }
 
-  birds() {
+  birds(kind) {
     const s = this.scene;
     const spawn = () => {
       if (!s.sys || !s.sys.isActive()) return;
@@ -430,11 +462,11 @@ class Backdrop {
       const y0 = 80 + Math.random() * 160;
       for (let i = 0; i < n; i++) {
         const b = s.add
-          .sprite(-30 - i * 40, y0 + i * 18, "bird0")
+          .sprite(-30 - i * 40, y0 + i * 18, kind + "0")
           .setScale(PX * 0.75)
           .setScrollFactor(0)
           .setDepth(2)
-          .play("bird_fly");
+          .play(kind + "_fly");
         s.tweens.add({ targets: b, x: GAME_W + 60, duration: 9000 + Math.random() * 3000, onComplete: () => b.destroy() });
         s.tweens.add({ targets: b, y: b.y - 20, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
       }

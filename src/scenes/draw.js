@@ -51,7 +51,7 @@ class DrawScene extends Phaser.Scene {
     const step = 330,
       y = this.y0 + 270,
       n = BIOME_ORDER.length,
-      stop = 7 * n + BIOME_ORDER.indexOf(B.key); // para sempre no mundo sorteado
+      stop = 4 * n + BIOME_ORDER.indexOf(B.key); // para sempre no mundo sorteado
     this.step = step;
     this.reel = this.add.container(GAME_W / 2, y).setDepth(50);
     this.cards = [];

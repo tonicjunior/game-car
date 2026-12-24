@@ -346,6 +346,7 @@ class Terrain {
         });
       if (type === "crystal")
         s.tweens.add({ targets: img, alpha: 0.6, duration: 600 + rng() * 600, yoyo: true, repeat: -1, delay: rng() * 800 });
+      if (type === "vent") s.tweens.add({ targets: img, scaleY: PX * 0.88, duration: 260 + rng() * 200, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
       this.decos.push(img);
     }
     // tufos na frente do caminhão

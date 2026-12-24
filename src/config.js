@@ -3,7 +3,7 @@
 // ============================================================
 
 // versão das regras/protocolo: os dois jogadores precisam ter a mesma
-const GAME_VERSION = 4;
+const GAME_VERSION = 5;
 
 // Tamanho lógico da tela. Acompanha o formato da janela: deitado (desktop,
 // celular na horizontal) ou em pé (celular na vertical).
@@ -201,11 +201,11 @@ const BIOMES = {
     key: "deserto",
     name: "Dunas do Sol",
     length: 12000,
-    amp: [100, 245],
+    amp: [92, 222],
     friction: 0.92,
-    maxSlope: 0.79,
-    ramp: 1.35,
-    bump: 28,
+    maxSlope: 0.7,
+    ramp: 1.2,
+    bump: 23,
     par: 44,
     sky: [0xf48d6c, 0xffd69c],
     sun: 0xfff0a0,
@@ -230,31 +230,116 @@ const BIOMES = {
     sil: "mesa",
     music: { root: 62, bpm: 136 },
   },
+  vulcao: {
+    key: "vulcao",
+    name: "Vale do Vulcão",
+    length: 13000,
+    amp: [95, 234],
+    friction: 0.92,
+    maxSlope: 0.74,
+    ramp: 1.27,
+    bump: 25,
+    par: 48,
+    sky: [0x5b2a55, 0xf58a5a],
+    sun: 0xffc27a,
+    sunGlow: 0xff8a5a,
+    cloud: 0x9a5a70,
+    cloudShade: 0x74405f,
+    far: 0x8a4560,
+    near: 0x5f3350,
+    top: 0xff8f3f,
+    topLight: 0xffd45e,
+    topDark: 0xd1452f,
+    dirt: 0x5a4256,
+    dirtDark: 0x473246,
+    dirtDot: 0xff8a4a,
+    drip: 2,
+    deco: ["deadtree", "lavarock", "vent", "lavarock", "deadtree", "vent"],
+    tufts: "tuftlava",
+    ambient: "ember",
+    ambientColors: [0xffd75e, 0xff9a3d, 0xf0605d],
+    cargo: "pizza",
+    cargoName: "Pizzas Quentinhas",
+    sil: "volcano",
+    music: { root: 57, bpm: 142 },
+  },
+  cidade: {
+    key: "cidade",
+    name: "Cidade da Noite",
+    length: 14000,
+    amp: [100, 245],
+    friction: 0.95,
+    maxSlope: 0.77,
+    ramp: 1.33,
+    bump: 27,
+    par: 53,
+    sky: [0x1d1f4a, 0x6a5aa8],
+    sun: 0xfff3c4,
+    sunGlow: 0xc9c4ff,
+    moon: true, // lua e estrelas no lugar do sol
+    cloud: 0x5a5596,
+    cloudShade: 0x474380,
+    far: 0x3f3f7a,
+    near: 0x2b2c5c,
+    top: 0x8f93bd,
+    topLight: 0xd3d6f2,
+    topDark: 0x5d608c,
+    dirt: 0x474a78,
+    dirtDark: 0x383a63,
+    dirtDot: 0x6d70a6,
+    drip: 1,
+    deco: ["lamp", "hydrant", "nightbush", "lamp", "trash", "nightbush"],
+    tufts: "tuftnight",
+    ambient: "firefly",
+    ambientColors: [0xfff07a, 0xb9e8ff, 0xffffff],
+    birds: "bat",
+    cargo: "fish",
+    cargoName: "Aquário do Peixinho",
+    sil: "city",
+    music: { root: 59, bpm: 148 },
+  },
 };
-const BIOME_ORDER = ["campo", "neve", "deserto"];
+const BIOME_ORDER = ["campo", "neve", "deserto", "vulcao", "cidade"];
 
 // Cargas: tamanho físico (em pixels de mundo) e cores de pedacinhos ao quebrar
 const CARGOS = {
   cake: { w: 40, h: 36, bits: [0xff9fbf, 0xfff1dc, 0xf6c46e, 0xe8364f] },
   gift: { w: 40, h: 40, bits: [0xe8475a, 0xffd75e, 0xff8a8a] },
   eggs: { w: 48, h: 32, bits: [0xfff3e0, 0xffd75e, 0xc98a4b] },
+  pizza: { w: 48, h: 36, bits: [0xffd75e, 0xe8475a, 0xf6e2c0, 0x7fbf5a] },
+  fish: { w: 48, h: 32, bits: [0x8fdcff, 0xd9f7ff, 0xff9a4d, 0xffffff] },
 };
 
 // Garagem: cada item troca o carrinho E o motorista. É só aparência: a física
 // (peso, tamanho, motor) é a mesma para todos e fica em TRUCK e DRIVE.
 // As chaves são as cores antigas, para quem já comprou não perder nada.
+// A ordem da lista é a ordem da loja, do mais barato ao mais caro.
 const TRUCK_COLORS = [
   { key: "rosa", name: "Fofomóvel", model: "classico", pet: "gato", driver: "Mingau, o gato", body: 0xf78fa7, dark: 0xd8668a, light: 0xffc4d2, hub: [0xe6e8f2, 0xa9adc4], price: 0 },
-  { key: "azul", name: "Sorveteria Polar", model: "sorvete", pet: "pinguim", driver: "Picolé, o pinguim", body: 0x6ec3f0, dark: 0x3f8fc6, light: 0xb9e8ff, hub: [0xffffff, 0xff9fbf], price: 30 },
-  { key: "verde", name: "Jipe do Brejo", model: "jipe", pet: "sapo", driver: "Brejeiro, o sapo", body: 0x7fbf5a, dark: 0x4c8a3c, light: 0xb9e58e, hub: [0x8a849c, 0x5d5670], price: 60 },
-  { key: "amarelo", name: "Táxi Caramelo", model: "taxi", pet: "cachorro", driver: "Caramelo, o vira-lata", body: 0xffd75e, dark: 0xe0a838, light: 0xfff0b0, hub: [0xffffff, 0x8a849c], price: 100 },
+  { key: "laranja", name: "Buggy das Dunas", model: "buggy", pet: "raposa", driver: "Faísca, a raposa", body: 0xff9a4d, dark: 0xd96a2b, light: 0xffcf9f, hub: [0xffb066, 0xd96a2b], price: 30 },
+  { key: "amarelo", name: "Táxi Caramelo", model: "taxi", pet: "cachorro", driver: "Caramelo, o vira-lata", body: 0xffd75e, dark: 0xe0a838, light: 0xfff0b0, hub: [0xffffff, 0x8a849c], price: 60 },
+  { key: "verde", name: "Jipe do Brejo", model: "jipe", pet: "sapo", driver: "Brejeiro, o sapo", body: 0x7fbf5a, dark: 0x4c8a3c, light: 0xb9e58e, hub: [0x8a849c, 0x5d5670], price: 100 },
   { key: "roxo", name: "Bólido Uva", model: "corrida", pet: "coelho", driver: "Pipoca, a coelha", body: 0xa27bec, dark: 0x7450bd, light: 0xd6c2ff, hub: [0xffe27a, 0xe0a838], price: 150 },
-  { key: "laranja", name: "Buggy das Dunas", model: "buggy", pet: "raposa", driver: "Faísca, a raposa", body: 0xff9a4d, dark: 0xd96a2b, light: 0xffcf9f, hub: [0xffb066, 0xd96a2b], price: 220 },
+  { key: "azul", name: "Sorveteria Polar", model: "sorvete", pet: "pinguim", driver: "Picolé, o pinguim", body: 0x6ec3f0, dark: 0x3f8fc6, light: 0xb9e8ff, hub: [0xffffff, 0xff9fbf], price: 220 },
+  { key: "preto", name: "Morcegomóvel", model: "morcego", pet: "morcego", driver: "Noturno, o morcego", body: 0x55537d, dark: 0x35345a, light: 0x8d89c4, hub: [0xffd75e, 0xe0a838], price: 350 },
 ];
 // tela de arte do caminhão e ponto dela que corresponde ao centro do chassi
 const TRUCK_ART = { w: 40, h: 24, ox: 20, oy: 20 };
+// quadros da animação de velocidade: mesma arte, com folga para rabo, asas, fogo...
+const TURBO_ART = { w: 76, h: 48, ox: 38, oy: 34, frames: 4 };
 // cabeça do motorista: 4 linhas para orelhas/chapéu + 9 de rosto
 const PET_ART = { w: 12, h: 13, oy: 8.5 / 13 };
+// Rastro que cada carrinho solta quando está muito rápido. at = ponto de
+// saída (relativo ao centro do chassi), every = intervalo em ms.
+const TRAILS = {
+  rosa: { at: [-70, -10], every: 90, tex: "p_heart", cfg: { scale: { start: 2.6, end: 0.8 }, speedX: { min: -60, max: 0 }, speedY: { min: -70, max: -10 }, lifespan: 700 } },
+  laranja: { at: [-52, 26], every: 26, tex: "p_dust", cfg: { scale: { start: 4.5, end: 0 }, speedX: { min: -200, max: -60 }, speedY: { min: -330, max: -120 }, gravityY: 620, lifespan: 650, tint: [0xffe0a0, 0xf4c27a, 0xe0a060] } },
+  amarelo: { at: [-66, -4], every: 60, tex: "p_star", cfg: { scale: { start: 3, end: 0 }, rotate: { min: 0, max: 360 }, speedX: { min: -90, max: 0 }, speedY: { min: -70, max: 50 }, lifespan: 520, tint: [0xffd75e, 0xffffff, 0xff9a4d] } },
+  verde: { at: [-52, 26], every: 32, tex: "p_px", cfg: { scale: { min: 2, max: 5 }, speedX: { min: -230, max: -40 }, speedY: { min: -360, max: -140 }, gravityY: 900, lifespan: 700, tint: [0x7a5236, 0x9a6b45, 0x5e8f3f] } },
+  roxo: { at: [-122, 0], every: 34, tex: "p_smoke", cfg: { scale: { start: 2, end: 0 }, speedX: { min: -60, max: 0 }, speedY: { min: -30, max: 20 }, lifespan: 380, tint: [0xffe27a, 0xff9a3d, 0xf0605d] } },
+  azul: { at: [-62, -30], every: 55, tex: "p_flake", cfg: { scale: { start: 2.6, end: 1 }, rotate: { min: 0, max: 360 }, speedX: { min: -80, max: 0 }, speedY: { min: -30, max: 70 }, lifespan: 800, tint: [0xffffff, 0xd9f7ff, 0xffc4d2] } },
+  preto: { at: [-76, -20], every: 120, tex: "p_bat", cfg: { scale: { start: 2.6, end: 1.6 }, speedX: { min: -80, max: 20 }, speedY: { min: -160, max: -40 }, lifespan: 800 } },
+};
 const truckColor = (key) => TRUCK_COLORS.find((c) => c.key === key) || TRUCK_COLORS[0];
 
 // ---------- física do caminhão ----------
@@ -273,6 +358,8 @@ const DRIVE = {
   wheelieTorque: 0.0007, // empinada leve ao acelerar no chão
   brake: 0.93, // soltou o clique: a roda freia aos poucos
   brakeMin: 0.009,
+  turboOn: 6.5, // velocidade em que começa a animação de cada carrinho...
+  turboOff: 5.6, // ...e em que ela termina (folga para não ficar piscando)
   crackImpact: 4.4, // impacto (px/passo) a partir do qual a carga racha
 };
 

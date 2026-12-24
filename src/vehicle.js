@@ -14,9 +14,23 @@ const TRUCK = {
   bedY: -8,
 };
 
+// põe num sprite a carroceria normal (frame null) ou um quadro da animação de
+// velocidade, sempre girando em torno do centro do chassi
+function setTruckArt(img, key, frame = null) {
+  const A = frame == null ? TRUCK_ART : TURBO_ART;
+  img.setTexture(frame == null ? "truck_" + key : `turbo_${key}_${frame}`).setOrigin(A.ox / A.w, A.oy / A.h);
+}
+
 class TruckView {
   constructor(scene, colorKey, cargoKey, depth = 18, alpha = 1) {
     this.scene = scene;
+    this.key = truckColor(colorKey).key;
+    this.depth = depth;
+    this.solid = alpha === 1; // o fantasma não solta rastro
+    this.turbo = false;
+    this.turboT = this.trailT = 0;
+    this.turboF = null;
+    this.trail = null;
     this.pet = truckColor(colorKey).pet;
     this.head = scene.add.image(0, 0, `pet_${this.pet}_n`).setOrigin(0.5, PET_ART.oy).setScale(PX).setDepth(depth);
     this.body = scene.add
@@ -38,6 +52,27 @@ class TruckView {
       this.face = f;
       this.head.setTexture(`pet_${this.pet}_${f}`);
     }
+  }
+  // animação própria de cada carrinho quando ele está muito rápido.
+  // Só visual: chamado a cada quadro com a velocidade em px/passo
+  setSpeed(speed, dt) {
+    this.turbo = speed > (this.turbo ? DRIVE.turboOff : DRIVE.turboOn);
+    this.turboT = this.turbo ? this.turboT + dt : 0;
+    const f = this.turbo ? Math.floor(this.turboT / 75) % TURBO_ART.frames : null;
+    if (f !== this.turboF) {
+      this.turboF = f;
+      setTruckArt(this.body, this.key, f);
+    }
+    if (!this.turbo || !this.solid) return;
+    this.trailT -= dt;
+    if (this.trailT > 0) return;
+    const T = TRAILS[this.key];
+    this.trailT = T.every;
+    if (!this.trail) this.trail = this.scene.add.particles(0, 0, T.tex, Object.assign({ alpha: { start: 0.95, end: 0 }, emitting: false }, T.cfg)).setDepth(this.depth - 1);
+    const b = this.body,
+      c = Math.cos(b.rotation),
+      s = Math.sin(b.rotation);
+    this.trail.emitParticleAt(b.x + T.at[0] * c - T.at[1] * s, b.y + T.at[0] * s + T.at[1] * c);
   }
   // pose a partir do centro de projeto (x,y,a)
   pose(x, y, a, wheelPos, wheelAng, cx, cy, ca) {
@@ -61,6 +96,7 @@ class TruckView {
   }
   destroy() {
     this.all.forEach((o) => o.destroy());
+    if (this.trail) this.trail.destroy();
   }
 }
 
@@ -239,6 +275,7 @@ class Truck {
     // animações extras
     this.view.headBob = Math.sin(this.scene.time.now / 120) * (Math.abs(this.speed) > 1 && this.isGrounded ? 1.5 : 0.4);
     this.view.pose(ox, oy, B.a, W.map((w) => [w.x, w.y]), W.map((w) => w.a), C.x, C.y, C.a);
+    this.view.setSpeed(Math.abs(this.speed), dt);
   }
 
   state() {
@@ -363,6 +400,7 @@ class RemoteTruck {
       if (this.onFx) this.onFx(c, dt);
     }
     v.pose(c.x, c.y, c.a, real ? [[c.wx, c.wy], [c.vx, c.vy]] : null, [c.w, real ? c.w2 : c.w + 0.7], c.cx, c.cy, c.ca);
+    v.setSpeed(this.speed, dt);
     if (this.tag) this.tag.setPosition(c.x + 20, c.y - 92);
   }
   get x() {

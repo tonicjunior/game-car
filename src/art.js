@@ -58,6 +58,7 @@ const Art = {
     TRUCK_COLORS.forEach((tc) => {
       this.wheel(scene, tc);
       this.truck(scene, "truck_" + tc.key, tc);
+      for (let t = 0; t < TURBO_ART.frames; t++) this.truck(scene, `turbo_${tc.key}_${t}`, tc, t);
       this.ride(scene, tc);
     });
     this.cargos(scene);
@@ -79,6 +80,8 @@ const Art = {
       A.create({ key: "client_jump", frames: [{ key: "client1" }, { key: "client2" }], frameRate: 8, repeat: -1 });
     if (!A.exists("bird_fly"))
       A.create({ key: "bird_fly", frames: [{ key: "bird0" }, { key: "bird1" }], frameRate: 7, repeat: -1 });
+    if (!A.exists("bat_fly"))
+      A.create({ key: "bat_fly", frames: [{ key: "bat0" }, { key: "bat1" }], frameRate: 8, repeat: -1 });
     if (!A.exists("smoke_puff"))
       A.create({ key: "smoke_puff", frames: [{ key: "p_smoke" }], frameRate: 1 });
   },
@@ -106,7 +109,8 @@ const Art = {
   // carroceria (34x17); a tela tem uma sobra em volta para os enfeites.
   // Caçamba, grade e cabine ficam sempre no mesmo lugar, porque são elas que
   // correspondem aos corpos de colisão: os modelos só mudam a decoração.
-  truck(scene, key, tc) {
+  // t: quadro (0..3) da animação de velocidade; sem ele, o carrinho parado.
+  truck(scene, key, tc, t = null) {
     const O = COL.ink,
       B = tc.body,
       D = tc.dark,
@@ -115,9 +119,12 @@ const Art = {
       G = 0xbff0ff,
       Y = 0xffe27a,
       K = 0x8a8fa8;
-    const [c, g] = this.mk(TRUCK_ART.w, TRUCK_ART.h);
-    const R = (x, y, w, h, col) => this.R(g, x + 3, y + 6, w, h, col);
-    const C = (x, y, r, col) => this.C(g, x + 3, y + 6, r, col);
+    const A = t == null ? TRUCK_ART : TURBO_ART;
+    const ax = A.ox - 17,
+      ay = A.oy - 14;
+    const [c, g] = this.mk(A.w, A.h);
+    const R = (x, y, w, h, col) => this.R(g, x + ax, y + ay, w, h, col);
+    const C = (x, y, r, col) => this.C(g, x + ax, y + ay, r, col);
     // chassi
     R(1, 11, 33, 6, O);
     R(0, 12, 34, 4, O);
@@ -139,13 +146,14 @@ const Art = {
     R(30, 2, 4, 6, O);
     R(31, 3, 2, 4, G);
     R(31, 3, 1, 2, W);
-    this.models[tc.model]({ R, C, O, B, D, L, W, G, Y, K });
+    this.models[tc.model]({ R, C, O, B, D, L, W, G, Y, K, g, t, on: t != null });
     // arcos das rodas (sombra)
     [7, 27].forEach((wx) => {
       R(wx - 4, 15, 9, 2, O);
       R(wx - 3, 14, 7, 1, O);
     });
     this.add(scene, key, c);
+    if (t != null) return;
 
     // ícone pequeno do caminhão (barra de progresso / garagem)
     const [c2, g2] = this.mk(9, 6);
@@ -159,7 +167,17 @@ const Art = {
   },
 
   models: {
-    classico({ R, D, W, Y, K }) {
+    classico({ R, O, D, W, Y, K, t, on }) {
+      // correndo: o carro ganha um rabo de gato abanando
+      if (on) {
+        const tail = [];
+        for (let i = 0; i < 12; i++) {
+          const wag = Math.sin((t / 4) * Math.PI * 2 - i * 0.45) * i * 0.42;
+          tail.push([1 - i, Math.round(9 - i * 0.35 + wag)]);
+        }
+        tail.forEach(([x, y]) => R(x - 1, y - 1, 4, 4, O));
+        tail.forEach(([x, y], i) => R(x, y, 2, 2, i > 8 ? 0xffe0b8 : 0xffb066));
+      }
       R(3, 13, 16, 1, W); // faixa lateral
       R(5, 14, 12, 1, D);
       R(26, 8, 1, 4, D); // porta
@@ -172,7 +190,7 @@ const Art = {
       R(33, 12, 1, 2, Y);
       R(33, 14, 1, 2, K);
     },
-    sorvete({ R, C, O, W, Y, K }) {
+    sorvete({ R, C, O, W, Y, K, t, on }) {
       // cobertura escorrendo pela lateral
       R(1, 12, 32, 1, W);
       for (let x = 1; x < 33; x += 4) {
@@ -182,20 +200,42 @@ const Art = {
       // granulado
       [[4, 14, 0xff7f9d], [9, 14, 0xffd75e], [15, 13, 0xff7f9d], [19, 14, 0xffd75e]].forEach(([x, y, col]) => R(x, y, 1, 1, col));
       // toldo listrado na cabine
-      for (let x = 21; x < 33; x++) R(x, 8, 1, 2, x % 4 < 2 ? 0xff9fbf : W);
+      for (let x = 21; x < 33; x++) R(x, 8, 1, 2, (x + (t || 0)) % 4 < 2 ? 0xff9fbf : W);
       R(21, 10, 12, 1, 0xd8668a);
       // casquinha gigante em cima da grade
       R(18, 0, 5, 3, O);
       R(19, 0, 3, 2, 0xe0a860);
       R(20, 2, 1, 1, 0xe0a860);
-      C(20.5, -2.5, 3.2, O);
-      C(20.5, -2.5, 2.3, 0xff9fbf);
-      R(19, -4, 1, 1, W);
-      R(20, -6, 1, 1, 0xe8364f);
+      if (on) {
+        // correndo: a casquinha ganha mais duas bolas, que balançam no vento
+        const w = [0, 1, 2, 1][t];
+        const balls = [[20.5 - w * 0.5, -2.5, 0xff9fbf], [18.5 - w, -6.5, 0x9be3c3], [15.5 - w * 1.5, -10, 0xfff1dc]];
+        balls.forEach(([x, y]) => C(x, y, 3.2, O));
+        balls.forEach(([x, y, col]) => {
+          C(x, y, 2.3, col);
+          R(Math.round(x - 1.5), Math.round(y - 1.5), 1, 1, W);
+        });
+        const [tx, ty] = balls[2];
+        R(Math.round(tx), Math.round(ty) - 4, 1, 1, 0xe8364f);
+        // calda voando para trás
+        [[12, -1, 0], [8, 2, 1], [4, -3, 2]].forEach(([x, y, k]) => R(x - ((t + k) % 4) * 3, y + ((t + k) % 2), 3, 1, [0xff9fbf, 0x9be3c3, W][k]));
+      } else {
+        C(20.5, -2.5, 3.2, O);
+        C(20.5, -2.5, 2.3, 0xff9fbf);
+        R(19, -4, 1, 1, W);
+        R(20, -6, 1, 1, 0xe8364f);
+      }
       R(33, 12, 1, 2, Y);
       R(0, 13, 1, 2, K);
     },
-    jipe({ R, C, O, B, D, L, W, Y }) {
+    jipe({ R, C, O, B, D, L, W, Y, g, t, on }) {
+      // correndo: o farol de milha acende e varre a trilha
+      if (on) {
+        g.globalAlpha = 0.4;
+        const dip = [0, 1, 2, 1][t];
+        for (let i = 0; i < 15; i++) R(34 + i, Math.round(1 - i * 0.25 + (i * dip) / 7), 1, 2 + Math.round(i * 0.55), 0xfff3a0);
+        g.globalAlpha = 1;
+      }
       // para-lamas pretos e quadrados
       [7, 27].forEach((x) => {
         R(x - 5, 13, 11, 2, O);
@@ -204,6 +244,15 @@ const Art = {
       // estepe na traseira
       C(-0.5, 9.5, 2.8, O);
       C(-0.5, 9.5, 1.4, 0x8a849c);
+      if (on) {
+        // estepe solto girando e pulando atrás
+        const hop = [0, 1, 2, 1][t];
+        C(-3, 7 - hop, 4.6, O);
+        C(-3, 7 - hop, 3.4, 0x6a6078);
+        C(-3, 7 - hop, 2.2, 0xb9b4c7);
+        if (t % 2) R(-5, 6 - hop, 4, 1, O);
+        else R(-4, 5 - hop, 1, 4, O);
+      }
       // manchas de lama e estrela
       [[14, 14], [16, 15], [22, 14], [20, 13]].forEach(([x, y]) => R(x, y, 1, 1, 0x8a6244));
       R(16, 12, 1, 3, W);
@@ -219,11 +268,12 @@ const Art = {
       R(33, 14, 3, 2, O);
       R(34, 14, 1, 1, 0xb9b4c7);
     },
-    taxi({ R, O, D, W, Y, K }) {
+    taxi({ R, O, D, W, Y, K, t, on }) {
       // faixa xadrez
       for (let x = 1; x < 33; x++) {
-        R(x, 13, 1, 1, x % 2 ? O : W);
-        R(x, 14, 1, 1, x % 2 ? W : O);
+        const q = on ? (x + t) % 4 < 2 : x % 2;
+        R(x, 13, 1, 1, q ? O : W);
+        R(x, 14, 1, 1, q ? W : O);
       }
       R(26, 8, 1, 4, D);
       R(24, 10, 2, 1, D);
@@ -231,8 +281,19 @@ const Art = {
       R(29, 9, 2, 1, W);
       // luminoso
       R(16, -2, 8, 5, O);
-      R(17, -1, 6, 3, 0xfff6e9);
-      R(17, -1, 6, 1, W);
+      R(17, -1, 6, 3, on && t % 2 ? 0xff7a4d : 0xfff6e9);
+      R(17, -1, 6, 1, on && t % 2 ? 0xffd75e : W);
+      if (on) {
+        // correndo: o luminoso pisca com raios em volta, tipo sirene
+        const far = t % 2 ? 2 : 0;
+        const ray = t % 2 ? 0xffd75e : 0xff7a4d;
+        R(19, -6 - far, 2, 3, ray);
+        [[-1, 13], [1, 25]].forEach(([s, x]) => {
+          R(x + s * far, -4 - (far >> 1), 2, 2, ray);
+          R(x + s * (2 + far), -6 - (far >> 1), 2, 2, ray);
+          R(x + s * (1 + far), 0, 3, 1, ray);
+        });
+      }
       R(18, 0, 1, 2, O);
       R(20, 0, 1, 2, O);
       R(22, 0, 1, 2, O);
@@ -241,12 +302,24 @@ const Art = {
       R(33, 12, 1, 2, W);
       R(33, 14, 2, 2, K);
     },
-    corrida({ R, C, O, D, L, W, Y }) {
-      // aerofólio
-      R(1, 4, 2, 4, O);
-      R(-3, 1, 7, 4, O);
-      R(-2, 2, 5, 1, L);
-      R(-2, 3, 5, 1, D);
+    corrida({ R, C, O, D, L, W, Y, t, on }) {
+      // aerofólio (correndo, ele levanta e treme)
+      const up = on ? 3 + (t % 2) : 0;
+      R(1, 4 - up, 2, 4 + up, O);
+      R(-3 - (on ? 2 : 0), 1 - up, 7 + (on ? 2 : 0), 4, O);
+      R(-2 - (on ? 2 : 0), 2 - up, 5 + (on ? 2 : 0), 1, L);
+      R(-2 - (on ? 2 : 0), 3 - up, 5 + (on ? 2 : 0), 1, D);
+      if (on) {
+        // labareda saindo do escapamento
+        const len = [10, 14, 9, 13][t];
+        [[1, 7, 0xf0605d], [0.72, 5, 0xff9a3d], [0.42, 3, 0xffe27a], [0.18, 1, W]].forEach(([k, h, col]) => {
+          const n = Math.round(len * k);
+          for (let i = 0; i < n; i++) {
+            const hh = Math.max(1, Math.round(h * (1 - i / n)));
+            R(-3 - i, Math.round(14 - hh / 2 + Math.sin(i + t * 2) * 0.6), 1, hh, col);
+          }
+        });
+      }
       // chamas saindo da frente
       [[23, 12, 10], [21, 13, 12], [18, 14, 9]].forEach(([x, y, w], i) => {
         R(x, y, w, 1, [0xffd75e, 0xff9a3d, 0xf0605d][i]);
@@ -265,7 +338,7 @@ const Art = {
       R(33, 13, 2, 1, Y);
       R(33, 14, 2, 1, D);
     },
-    buggy({ R, O, B, D, L, W, Y }) {
+    buggy({ R, O, B, D, L, W, Y, t, on }) {
       // vãos da carroceria: dá para ver os tubos
       R(12, 13, 9, 2, O);
       for (let i = 0; i < 3; i++) R(13 + i * 3, 13, 1, 2, L);
@@ -279,15 +352,75 @@ const Art = {
       R(31, -4, 3, 8, O);
       R(32, -3, 1, 7, D);
       // antena com bandeirinha
-      R(1, -5, 1, 13, O);
-      R(-3, -6, 5, 4, O);
-      R(-2, -5, 3, 2, 0xf0605d);
+      if (on) {
+        // correndo: a antena verga e a bandeira tremula comprida
+        for (let i = 0; i < 14; i++) R(Math.round(1 - (i * i) / 34), 7 - i, 2, 1, O);
+        const wave = (i) => Math.round(Math.sin(i * 0.75 + (t / 4) * Math.PI * 2) * Math.min(2, i * 0.35));
+        for (let i = 0; i < 13; i++) R(-5 - i, -8 + wave(i), 1, 7, O);
+        for (let i = 0; i < 12; i++) {
+          R(-5 - i, -7 + wave(i), 1, 5, 0xf0605d);
+          R(-5 - i, -5 + wave(i), 1, 1, 0xffd75e);
+        }
+      } else {
+        R(1, -5, 1, 13, O);
+        R(-3, -6, 5, 4, O);
+        R(-2, -5, 3, 2, 0xf0605d);
+      }
       R(29, 9, 3, 2, W); // número
       R(30, 9, 1, 2, O);
       // faróis redondos
       R(33, 9, 3, 4, O);
       R(33, 10, 2, 2, Y);
       R(33, 14, 2, 2, O);
+    },
+    morcego({ R, C, O, B, D, L, W, Y, t, on }) {
+      const wing = 0x6a4f9c,
+        wingL = 0x9a7fd0;
+      if (on) {
+        // correndo: asas de morcego batendo e jato roxo
+        const flap = [-7, -2, 4, -2][t];
+        const N = 18;
+        const top = (i) => Math.round(5 - Math.sin((i / N) * 2) * 6 + (flap * i) / N);
+        // três pontas embaixo, como asa de morcego
+        const low = (i) => top(i) + Math.max(2, Math.round(12 - i * 0.3 - Math.abs(Math.sin((i / N) * Math.PI * 3)) * 5));
+        for (let i = 0; i <= N; i++) R(1 - i, top(i) - 1, 1, low(i) - top(i) + 2, O);
+        for (let i = 0; i < N; i++) {
+          R(1 - i, top(i), 1, low(i) - top(i), i % 6 === 5 ? D : wing);
+          R(1 - i, top(i), 1, 1, wingL);
+        }
+        const len = [7, 11, 8, 12][t];
+        [[1, 5, 0x7a4fe0], [0.65, 3, 0xc08cff], [0.35, 1, W]].forEach(([k, h, col]) => {
+          const n = Math.round(len * k);
+          for (let i = 0; i < n; i++) {
+            const hh = Math.max(1, Math.round(h * (1 - i / n)));
+            R(-2 - i, Math.round(14 - hh / 2), 1, hh, col);
+          }
+        });
+      } else {
+        // asas fechadas: uma barbatana recortada na traseira
+        [[-3, 1, 7], [-2, 2, 6], [-1, 3, 5], [0, 3, 5], [1, 4, 4], [2, 5, 3]].forEach(([x, y, h]) => R(x, y - 1, 2, h + 1, O));
+        [[-2, 2, 4], [-1, 4, 3], [0, 4, 4], [1, 5, 3]].forEach(([x, y, h]) => R(x, y, 1, h, wing));
+        R(-2, 2, 1, 1, wingL);
+      }
+      // turbina
+      R(-2, 12, 4, 4, O);
+      R(-1, 13, 2, 2, 0xc08cff);
+      // emblema: morcego sobre a lua
+      ["OyyOyOyyO", "yOOOOOOOy", "yyOyOyOyy", "OyyyyyyyO"].forEach((row, y) => [...row].forEach((ch, x) => R(12 + x, 12 + y, 1, 1, ch === "O" ? O : 0xffd75e)));
+      // orelhas no para-brisa
+      R(29, 0, 2, 3, O);
+      R(33, 0, 2, 3, O);
+      R(30, 1, 1, 1, wingL);
+      // porta e capô pontudo com faróis de olho bravo
+      R(26, 8, 1, 4, D);
+      R(24, 10, 2, 1, D);
+      R(33, 10, 3, 6, O);
+      R(35, 12, 2, 3, O);
+      R(33, 11, 2, 4, B);
+      R(35, 13, 1, 1, L);
+      R(29, 9, 4, 1, O);
+      R(30, 10, 4, 1, on && t % 2 ? W : Y);
+      R(32, 11, 2, 1, on && t % 2 ? W : Y);
     },
   },
 
@@ -419,6 +552,24 @@ const Art = {
         "...OOOOOO...",
       ],
     },
+    morcego: {
+      pal: { F: 0x6f5fa0, f: 0xd3c3f2, I: 0xff9fbf },
+      rows: [
+        "............",
+        ".O........O.",
+        ".OO......OO.",
+        ".OIO....OIO.",
+        ".OIFO..OFIO.",
+        ".OFFFOOFFFO.",
+        ".OFFFFFFFFO.",
+        ".OFffFFffFO.",
+        ".OffffffffO.",
+        ".OffffffffO.",
+        ".OPffffffPO.",
+        "..OFWffWFO..",
+        "...OOOOOO...",
+      ],
+    },
   },
 
   pets(scene) {
@@ -522,6 +673,14 @@ const Art = {
         [[1, 1], [2, 2], [5, 4], [6, 5], [5, 6]],
         [[9, 1], [10, 2], [9, 2], [2, 4], [3, 5], [8, 5], [9, 6]],
       ],
+      pizza: [
+        [[2, 1], [3, 2], [2, 3], [3, 4], [4, 5]],
+        [[9, 1], [8, 2], [9, 4], [8, 5], [9, 6], [8, 7]],
+      ],
+      fish: [
+        [[1, 1], [2, 2], [1, 3], [2, 4], [1, 5]],
+        [[10, 1], [9, 2], [10, 3], [9, 4], [10, 5]],
+      ],
     };
     Object.keys(cracks).forEach((k) => {
       const src = scene.textures.get("cargo_" + k).getSourceImage();
@@ -583,6 +742,37 @@ const Art = {
         "OOOOOOOOOOOO",
       ],
       { O, e: 0xfff3e0, W: 0xffffff, b: 0xd99a5b, B: 0xa86e38 }
+    );
+    this.grid(
+      scene,
+      "cargo_pizza",
+      [
+        "OOOOOOOOOOOO",
+        "OwwwrrrrwwwO",
+        "OccccccccccO",
+        "OOOOOOOOOOOO",
+        "OwwwrrrrwwwO",
+        "OccccccccccO",
+        "OOOOOOOOOOOO",
+        "OccccccccccO",
+        "OOOOOOOOOOOO",
+      ],
+      { O, w: 0xfff1dc, r: 0xe8475a, c: 0xe2b27a }
+    );
+    this.grid(
+      scene,
+      "cargo_fish",
+      [
+        ".OOOOOOOOOO.",
+        "OWwwwwwwwwwO",
+        "OWbobboobbbO",
+        "ObboooooKobO",
+        "ObbooooooobO",
+        "ObobbooobgbO",
+        "OsssssssgssO",
+        ".OOOOOOOOOO.",
+      ],
+      { O, W: 0xffffff, w: 0xd9f7ff, b: 0x8fdcff, o: 0xff8a3d, K: O, g: 0x45a95a, s: 0xf4d59a }
     );
   },
 
@@ -837,6 +1027,78 @@ const Art = {
     // pássaro (2 quadros)
     this.grid(scene, "bird0", ["O...O..", ".O.O.OO", "..OOOy.", "...O..."], { O, y: 0xffa463 });
     this.grid(scene, "bird1", ["...O...", "..OOOOO", ".O.O.y.", "O......"], { O, y: 0xffa463 });
+    // morcego (2 quadros)
+    this.grid(scene, "bat0", ["O.......O", "OO.O.O.OO", ".OOOOOOO.", "..OyOyO..", "...OOO..."], { O: 0x17173a, y: 0xffd75e });
+    this.grid(scene, "bat1", [".........", "...O.O...", ".OOOOOOO.", "OOOyOyOOO", "O..OOO..O"], { O: 0x17173a, y: 0xffd75e });
+    // vulcão: árvore seca, pedra de lava e fumarola
+    this.grid(
+      scene,
+      "deadtree",
+      [
+        "..O.....OO..",
+        ".ObO...ObO..",
+        ".ObO..ObO.O.",
+        "..ObOObO.ObO",
+        "O.ObbbO.ObO.",
+        "bO.ObbOObO..",
+        "ObOObbbbO...",
+        ".ObbbbOO....",
+        "..OObbO.....",
+        "...ObbO.....",
+        "...ObbO.....",
+        "...OBbO.....",
+        "...OBbO.....",
+        "..OBBbbO....",
+        "..OBBbbO....",
+      ],
+      { O, b: 0x7a5a64, B: 0xb0525a }
+    );
+    this.grid(scene, "lavarock", ["...OOOO...", "..OrRrrO..", ".OrrlrrrO.", "OrRrllrrRO", "OrrrrlrrrO", "OrllrrllrO", "OOOOOOOOOO"], {
+      O,
+      r: 0x6d5064,
+      R: 0x937286,
+      l: 0xff8a3d,
+    });
+    this.grid(scene, "vent", ["..OllllO..", "..OrllrO..", ".OrrllrrO.", ".OrRrlrrO.", "OrrRrrlrrO", "OrrrrrrrrO"], {
+      O,
+      r: 0x6d5064,
+      R: 0x937286,
+      l: 0xffb03d,
+    });
+    this.grid(scene, "tuftlava", ["r..r.", ".rr.r"], { r: 0x7a3a44 });
+    // cidade: poste, hidrante, lixeira e arbusto
+    {
+      const [c, g] = this.mk(17, 34);
+      g.globalAlpha = 0.22;
+      for (let i = 0; i < 27; i++) this.R(g, 11 - Math.round(i * 0.18), 7 + i, 2 + Math.round(i * 0.3), 1, 0xfff07a);
+      g.globalAlpha = 1;
+      this.R(g, 2, 3, 3, 31, O);
+      this.R(g, 3, 4, 1, 30, 0x7d80ab);
+      this.R(g, 1, 31, 5, 3, O);
+      this.R(g, 2, 2, 11, 3, O);
+      this.R(g, 3, 3, 9, 1, 0x7d80ab);
+      this.R(g, 9, 3, 6, 4, O);
+      this.R(g, 10, 5, 4, 2, 0xfff07a);
+      this.add(scene, "lamp", c);
+    }
+    this.grid(scene, "hydrant", ["..OOO..", ".OrRrO.", "OOOOOOO", ".OrRrO.", "OrrRrrO", "OrrRrrO", ".OrRrO.", ".OrRrO.", "OOOOOOO"], {
+      O,
+      r: 0xe0505a,
+      R: 0xff9a9a,
+    });
+    this.grid(scene, "trash", ["..OOOO..", "OOOOOOOO", "OgGggggO", "OOOOOOOO", ".OgGgdO.", ".OgGgdO.", ".OgGgdO.", ".OgGgdO.", ".OOOOOO."], {
+      O,
+      g: 0x6f8f9e,
+      G: 0xa9c6d2,
+      d: 0x4f6b7a,
+    });
+    this.grid(scene, "nightbush", ["...OOOO.OO...", "..OgGggOggO..", ".OgGgggggggO.", "OggggGgggggdO", "OgggggggggddO", "OdggggggdddO.", ".OOOOOOOOOO.."], {
+      O,
+      g: 0x3f7f78,
+      G: 0x7fc4a8,
+      d: 0x2d5f63,
+    });
+    this.grid(scene, "tuftnight", ["g.g.g", ".ggg."], { g: 0x3f7f78 });
   },
 
   particles(scene) {
@@ -864,6 +1126,8 @@ const Art = {
       O: COL.ink,
       y: 0xffd75e,
     });
+    this.grid(scene, "p_flake", ["w.w.w", ".www.", "wwwww", ".www.", "w.w.w"], { w: 0xffffff });
+    this.grid(scene, "p_bat", ["O.O.O.O", "OOOOOOO", "OOyOyOO", "O.OOO.O"], { O: 0x3a2a66, y: 0xffd75e });
     this.grid(scene, "p_speed", ["wwwwwwwwwwww"], { w: 0xffffff });
   },
 
@@ -953,7 +1217,11 @@ const Art = {
     this.C(g2, 10, 10, 8, 0xffec9c);
     this.C(g2, 8, 8, 3, 0xfff8d8);
     this.add(scene, "sun", c2);
-    // lua/sol do deserto grande
+    // lua com crateras
+    const [c4, g4] = this.mk(22, 22);
+    this.C(g4, 11, 11, 10.5, 0xffffff);
+    [[7, 8, 2.5], [14, 6, 1.5], [14, 14, 3], [7, 15, 1.5]].forEach(([x, y, r]) => this.C(g4, x, y, r, 0xdedbe8));
+    this.add(scene, "moon", c4);
     // nuvens (textura repetível 200x40)
     BIOME_ORDER.forEach((bk) => {
       const B = BIOMES[bk];
@@ -991,12 +1259,28 @@ const Art = {
       for (let x = 0; x < W; x++) {
         const t = (x / W) * Math.PI * 2;
         let y =
-          B.sil === "mesa"
+          B.sil === "city"
+            ? 44 - [6, 22, 12, 30, 9, 18, 26, 4, 15, 33, 10, 20, 7, 28, 14, 23][Math.floor(x / 20)]
+            : B.sil === "volcano"
+            ? 58 + Math.sin(t * 6) * 3 - Math.max(0, 50 - Math.abs(x - 90) * 0.85, 34 - Math.abs(x - 235) * 0.7)
+            : B.sil === "mesa"
             ? 40 + Math.round(Math.sin(t * 2) * 10) - (Math.sin(t * 5 + 1) > 0.55 ? 18 : 0)
             : 34 + Math.sin(t * 2) * 14 + Math.sin(t * 5 + 1.3) * 7 + Math.sin(t * 9) * 2;
+        if (B.sil === "volcano") y = Math.max(y, x < 170 ? 18 : 30); // cratera
         y = Math.round(y);
         this.R(g, x, y, 1, H - y, B.far);
         this.R(g, x, y, 1, 2, hl);
+        if (B.sil === "volcano") {
+          // lava na cratera e escorrendo
+          const cr = Math.abs(x - 90) < 11 ? 18 : Math.abs(x - 235) < 5 ? 30 : 0;
+          if (cr) this.R(g, x, cr, 1, 2 + [0, 7, 3, 12, 5, 1, 9][x % 7], x % 3 ? 0xff8a3d : 0xffc14d);
+        } else if (B.sil === "city") {
+          // prédios de 20 px com janelinhas apagadas e acesas
+          const u = x % 20;
+          if (u === 19) this.R(g, x, y, 1, H - y, shade(B.far, -0.2));
+          if (u > 2 && u < 17 && u % 4 < 2)
+            for (let wy = y + 5; wy < 74; wy += 6) this.R(g, x, wy, 1, 3, TerrainPaint.hash(x >> 2, wy) % 5 < 2 ? 0x8d84c8 : shade(B.far, 0.1));
+        }
         if (B.key === "neve") {
           // picos nevados
           const snow = Math.max(0, 46 - y) * 0.6;
@@ -1040,6 +1324,37 @@ const Art = {
             });
           }
         }
+      } else if (B.sil === "volcano") {
+        // rochas pontudas com veios de lava
+        for (let i = 0; i < 16; i++) {
+          const x = (i * 20 + (i % 3) * 6) % W;
+          const h = 14 + ((i * 5) % 4) * 6;
+          [x, x - W, x + W].forEach((xx) => {
+            for (let k = 0; k < h; k++) {
+              const w = Math.round((k / h) * 8) + 1;
+              this.R(g, xx - w, base - h + k + 4, w * 2, 1, col);
+              this.R(g, xx - w, base - h + k + 4, 1 + (w >> 2), 1, hl);
+            }
+            if (i % 4 === 1) this.R(g, xx, base - h + 8, 1, 6, 0xff8a3d);
+          });
+        }
+      } else if (B.sil === "city") {
+        // prédios da frente com janelas acesas
+        const hs = [30, 16, 38, 22, 28, 12, 34, 20, 40, 18];
+        hs.forEach((h, i) => {
+          const x = i * 32 + 2,
+            w = 26,
+            y = base - h + 6;
+          this.R(g, x, y, w, H - y, col);
+          this.R(g, x, y, w, 1, hl);
+          this.R(g, x + w - 2, y + 1, 2, H - y, shade(col, -0.2));
+          if (i % 3 === 0) this.R(g, x + 12, y - 6, 1, 6, col); // antena
+          if (i % 3 === 0) this.R(g, x + 12, y - 7, 1, 1, 0xf0605d);
+          if (i % 3 === 1) this.R(g, x + 4, y - 4, 7, 4, col); // caixa d'água
+          for (let wy = y + 4; wy < base + 8; wy += 6)
+            for (let wx = x + 3; wx < x + w - 4; wx += 5)
+              this.R(g, wx, wy, 3, 3, TerrainPaint.hash(wx, wy) % 7 < 3 ? 0xffe08a : hl);
+        });
       } else {
         for (let i = 0; i < 5; i++) {
           const x = (i * 67 + 20) % W;

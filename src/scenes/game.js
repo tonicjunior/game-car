@@ -283,17 +283,16 @@ class GameScene extends Phaser.Scene {
     const D = 100;
     const fixed = (o) => o.setScrollFactor(0).setDepth(D);
     // pausa e som
-    UI.iconButton(this, 48, 46, "i_pause", () => this.togglePause(), { depth: D });
-    UI.iconButton(this, 110, 46, Sfx.muted ? "i_mute" : "i_sound", (img) => {
-      Sfx.setMuted(!Sfx.muted);
-      img.setTexture(Sfx.muted ? "i_mute" : "i_sound");
-    }, { depth: D });
+    UI.cornerButton(this, 0, "i_pause", COL.yellow, () => this.togglePause(), { depth: D });
+    UI.soundButton(this, 1, { depth: D });
 
-    // em pé: relógio e moedas na primeira linha, vidas e progresso na segunda
+    // deitado: vidas em cima da barra de progresso, no centro do topo.
+    // em pé: botões, vidas e relógio numa linha só, a barra logo abaixo e as
+    // moedas no canto inferior direito
     const tall = Screen.portrait;
-    const bw = tall ? 400 : Math.min(520, GAME_W - 760),
-      bx = tall ? 236 : GAME_W / 2 - bw / 2,
-      by = tall ? 128 : 40;
+    const bw = tall ? 580 : Math.min(520, GAME_W - 760),
+      bx = tall ? 54 : GAME_W / 2 - bw / 2,
+      by = tall ? 142 : 100;
     this.prog = { x: bx, w: bw, y: by };
     const g = fixed(this.add.graphics());
     g.fillStyle(COL.ink, 1);
@@ -318,7 +317,7 @@ class GameScene extends Phaser.Scene {
     this.myIco = fixed(this.add.image(bx, by - 18, "truck_" + Save.get("color") + "_ico").setScale(PX));
 
     // tempo e moedas
-    const [tx, ty, mx, my] = tall ? [386, 44, GAME_W - 116, 44] : [GAME_W - 120, 44, GAME_W - 120, 104];
+    const [tx, ty, mx, my] = tall ? [GAME_W - 116, 54, GAME_W - 116, GAME_H - 48] : [GAME_W - 120, 44, GAME_W - 120, 104];
     fixed(this.add.image(tx, ty, Art.panel(this, 52, 12, COL.cream)).setScale(PX));
     fixed(this.add.image(tx - 80, ty - 4, "i_clock").setScale(PX));
     this.timeTxt = UI.text(this, tx + 20, ty - 6, "00:00.0", 24, "#ffffff", { fixed: true, depth: D + 1 });
@@ -327,10 +326,11 @@ class GameScene extends Phaser.Scene {
     this.coinTxt = UI.text(this, mx + 20, my - 6, this.coinsGot + "/" + this.terrain.totalCoins, 24, "#ffd75e", { fixed: true, depth: D + 1 });
 
     // vidas: cada queda ou pancada gasta uma
-    const ly = tall ? 124 : 104;
-    fixed(this.add.image(108, ly, Art.panel(this, 40, 12, COL.cream)).setScale(PX));
+    const lx = tall ? 354 : GAME_W / 2,
+      ly = tall ? 54 : by - 66;
+    fixed(this.add.image(lx, ly, Art.panel(this, 40, 12, COL.cream)).setScale(PX));
     this.lifeIcons = [];
-    for (let i = 0; i < LIVES; i++) this.lifeIcons.push(fixed(this.add.image(64 + i * 44, ly - 4, "p_heart").setScale(PX)));
+    for (let i = 0; i < LIVES; i++) this.lifeIcons.push(fixed(this.add.image(lx + (i - 1) * 44, ly - 4, "p_heart").setScale(PX)));
     this.drawLives(false);
 
     // aviso em cima da carga quando ela está quase caindo
@@ -531,9 +531,9 @@ class GameScene extends Phaser.Scene {
       if (n >= 6) this.acc = 0;
     }
     const alpha = this.paused ? 1 : clamp(this.acc / STEP_MS, 0, 1);
-    this.truck.sync(dt, alpha);
+    this.truck.sync(this.paused ? 0 : dt, alpha);
     if (this.remote && !this.multi && this.ghostData) this.playGhost(alpha);
-    if (this.remote) this.remote.update(dt);
+    if (this.remote) this.remote.update(this.paused ? 0 : dt);
     this.updateCamera(dt);
     this.updateFx(dt);
     this.updateHud(dt);
@@ -693,7 +693,7 @@ class GameScene extends Phaser.Scene {
     T.view.cargo.setTexture(`cargo_${this.B.cargo}_c${LIVES - this.lives}`);
     T.view.setFace("s");
     UI.float(this, cp.x, cp.y - 70, "CRAAACK!", "#ff9a9a", 24);
-    UI.toast(this, this.lives === 1 ? "ÚLTIMA VIDA!" : "CUIDADO NO POUSO!", "#ffb38a", 32, 210, 700);
+    this.toast(this.lives === 1 ? "ÚLTIMA VIDA!" : "CUIDADO NO POUSO!", "#ffb38a", 32, 210, 700);
   }
 
   loseLife() {
@@ -748,7 +748,7 @@ class GameScene extends Phaser.Scene {
     this.confetti.explode(25, cp.x, cp.y - 80);
     cp.hud.setFillStyle(0x7fdc8c);
     this.tweens.add({ targets: cp.hud, scale: 1.6, duration: 120, yoyo: true });
-    UI.toast(this, "CHECKPOINT!", "#b4f08a", 36, 170, 600);
+    this.toast("CHECKPOINT!", "#b4f08a", 36, 170, 600);
   }
 
   crash(reason) {
@@ -767,14 +767,14 @@ class GameScene extends Phaser.Scene {
       this.bits.explode(36, cp.x, cp.y);
       this.poof.explode(10, cp.x, cp.y);
       T.view.cargo.setVisible(false);
-      UI.toast(this, reason === "broke" ? "A ENCOMENDA QUEBROU!" : "A ENCOMENDA CAIU!", "#ff9a9a", 44, 230, 700);
+      this.toast(reason === "broke" ? "A ENCOMENDA QUEBROU!" : "A ENCOMENDA CAIU!", "#ff9a9a", 44, 230, 700);
     } else {
       this.poof.explode(14, T.x, T.y - 30);
       this.add
         .image(T.x + 40, T.y - 110, "p_bang")
         .setScale(PX * 1.5)
         .setDepth(40);
-      UI.toast(this, "CAPOTOU!", "#ff9a9a", 48, 230, 700);
+      this.toast("CAPOTOU!", "#ff9a9a", 48, 230, 700);
     }
     if (this.multi) Net.send({ t: "crash" });
     if (this.lives <= 0) {
@@ -783,7 +783,7 @@ class GameScene extends Phaser.Scene {
       this.time.delayedCall(1300, () => this.gameOver());
       return;
     }
-    if (this.lives === 1) this.time.delayedCall(1700, () => this.state === "race" && UI.toast(this, "ÚLTIMA VIDA!", "#ffb38a", 36, 210, 800));
+    if (this.lives === 1) this.time.delayedCall(1700, () => this.state === "race" && this.toast("ÚLTIMA VIDA!", "#ffb38a", 36, 210, 800));
     // escurece rápido, renasce e corta a câmera direto no checkpoint
     // (sem a câmera "voar" de volta pela pista)
     this.time.delayedCall(1300, () => {
@@ -839,7 +839,7 @@ class GameScene extends Phaser.Scene {
     t.client.play("client_jump");
     this.time.delayedCall(300, () => this.hearts.explode(6, t.client.x, t.client.y - 70));
     this.truck.view.setFace("h");
-    UI.toast(this, "ENTREGUE!", "#b4f08a", 64, 230, 900);
+    this.toast("ENTREGUE!", "#b4f08a", 64, 230, 900);
     if (this.multi) {
       Net.send({ t: "fin", time: this.finishTime });
       Sfx.play("win");
@@ -862,7 +862,7 @@ class GameScene extends Phaser.Scene {
     this.state = "finished";
     this.finishTime = null;
     this.truck.view.setFace("h");
-    UI.toast(this, "O RIVAL FICOU SEM VIDAS!", "#b4f08a", 36, 230, 1000);
+    this.toast("O RIVAL FICOU SEM VIDAS!", "#b4f08a", 36, 230, 1000);
     Sfx.play("win");
     this.time.delayedCall(1700, () => this.multiResults());
   }
@@ -872,7 +872,7 @@ class GameScene extends Phaser.Scene {
     this.state = "finished";
     this.finishTime = null;
     this.truck.view.setFace("s");
-    UI.toast(this, "O RIVAL ENTREGOU PRIMEIRO!", "#ff9a9a", 36, 230, 1000);
+    this.toast("O RIVAL ENTREGOU PRIMEIRO!", "#ff9a9a", 36, 230, 1000);
     Sfx.play("lose");
     this.time.delayedCall(1700, () => this.multiResults());
   }
@@ -992,7 +992,7 @@ class GameScene extends Phaser.Scene {
     // seta do oponente fora da tela
     if (this.remote && this.remote.cur && this.offArrow) {
       const [rx, y0] = this.toScreen(this.remote.x, this.remote.y);
-      const ry = clamp(y0 - 40, 180, GAME_H - 160);
+      const ry = clamp(y0 - 40, Screen.portrait ? 210 : 180, GAME_H - 160);
       const out = rx > GAME_W + 40 || rx < -40;
       this.offArrow.setVisible(out);
       this.offTxt.setVisible(out);
@@ -1005,6 +1005,10 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // aviso no topo, abaixo do painel (que é mais alto com a tela em pé)
+  toast(str, color, size, y, hold) {
+    return UI.toast(this, str, color, size, y + (Screen.portrait ? 40 : 0), hold);
+  }
   // tremor respeitando a opção de acessibilidade
   shake(ms, amount) {
     if (Save.get("shake") !== false) this.cameras.main.shake(ms, amount);
@@ -1049,7 +1053,7 @@ class GameScene extends Phaser.Scene {
     if (this.multi) {
       b(-70, "CONTINUAR", COL.green, () => this.togglePause());
       b(4, shakeLbl(), COL.grey, toggleShake);
-      b(78, "SAIR", COL.red, () => {
+      b(78, "MENU", COL.red, () => {
         Net.leave();
         UI.go(this, "Menu");
       });
@@ -1057,7 +1061,7 @@ class GameScene extends Phaser.Scene {
       b(-84, "CONTINUAR", COL.green, () => this.togglePause());
       b(-14, "REINICIAR", COL.yellow, () => this.restart());
       b(56, shakeLbl(), COL.grey, toggleShake);
-      b(126, "SAIR", COL.red, () => UI.go(this, "Menu"));
+      b(126, "MENU", COL.red, () => UI.go(this, "Levels"));
     }
     const nav = UI.keyNav(this, items.filter((o) => o.activate), { fixed: true, depth: D + 1, keys: ["Enter"] });
     items.push({ destroy: () => nav.destroy() });
@@ -1121,7 +1125,7 @@ class GameScene extends Phaser.Scene {
     const newUnlock = idx + 2 > Save.get("unlocked") && idx + 1 < BIOME_ORDER.length;
     Save.set("unlocked", Math.max(Save.get("unlocked"), idx + 2));
 
-    const c = this.resultsPanel("ENTREGUE!", "#b4f08a", Screen.portrait ? 160 : 124, 164);
+    const c = this.resultsPanel("ENTREGUE!", "#b4f08a", Screen.portrait ? 136 : 124, 164);
     const labels = ["ENTREGUE", "3 VIDAS", "ATÉ " + fmtTime(par).slice(1)];
     got.forEach((g, i) => {
       const x = (i - 1) * 150;
@@ -1150,25 +1154,27 @@ class GameScene extends Phaser.Scene {
       c.add(nr);
       this.tweens.add({ targets: nr, scale: 1.15, duration: 350, yoyo: true, repeat: -1 });
     }
-    if (newUnlock) this.time.delayedCall(1900, () => UI.toast(this, "NOVA FASE LIBERADA!", "#ffd75e", 32, 90, 1400));
+    if (newUnlock) this.time.delayedCall(1900, () => this.toast("NOVA FASE LIBERADA!", "#ffd75e", 32, Screen.portrait ? 170 : GAME_H - 44, 1400));
     const next = BIOME_ORDER[idx + 1];
-    const solo = (biome) => UI.go(this, "Game", { mode: "solo", biome });
-    this.resultButtons(c, [
-      ["REPETIR", COL.yellow, () => this.restart()],
-      ["NOVA PISTA", COL.pink, () => solo(B.key)],
-      ["FASES", COL.blue, () => UI.go(this, "Levels")],
-      next ? ["PRÓXIMA", COL.green, () => solo(next)] : ["MENU", COL.green, () => UI.go(this, "Menu")],
-    ]);
+    const defs = [
+      ["MENU", COL.red, () => UI.go(this, "Levels"), 34],
+      ["JOGAR NOVAMENTE", COL.yellow, () => this.restart(), 66],
+    ];
+    // na última fase não há próxima
+    if (next) defs.push(["PRÓXIMA", COL.green, () => UI.go(this, "Game", { mode: "solo", biome: next }), 46]);
+    this.resultButtons(c, defs);
   }
 
-  // botões do resultado: em linha deitado, 2 x 2 (maiores) em pé
+  // botões do resultado, em linha: [texto, cor, ação, largura]
   resultButtons(c, defs) {
-    const tall = Screen.portrait;
-    const btns = defs.map(([label, color, onClick], i) => {
-      const x = tall ? ((i % 2) - 0.5) * 300 : (i - (defs.length - 1) / 2) * 154;
-      const y = tall ? 188 + (i >> 1) * 82 : 200;
+    const tall = Screen.portrait,
+      gap = 16;
+    let x = -(defs.reduce((s, d) => s + d[3] * PX, 0) + gap * (defs.length - 1)) / 2;
+    const btns = defs.map(([label, color, onClick, w]) => {
+      const bx = x + (w * PX) / 2;
+      x += w * PX + gap;
       // fixed: sem isso o clique é testado na posição do mundo e nunca acerta
-      return UI.button(this, x, y, label, { w: tall ? 70 : 36, h: tall ? 16 : 12, color, size: tall ? 24 : 16, onClick, fixed: true });
+      return UI.button(this, bx, tall ? 208 : 198, label, { w, h: tall ? 19 : 14, color, size: 20, onClick, fixed: true });
     });
     c.add(btns);
     // Enter = último botão, R = repetir (só Enter: Espaço é o acelerador)
@@ -1178,7 +1184,7 @@ class GameScene extends Phaser.Scene {
 
   soloGameOver() {
     Save.set("coins", Save.get("coins") + this.coinsGot);
-    const c = this.resultsPanel("FIM DE JOGO!", "#ff9a9a", Screen.portrait ? 160 : 124, 164);
+    const c = this.resultsPanel("FIM DE JOGO!", "#ff9a9a", Screen.portrait ? 136 : 124, 164);
     c.add(this.add.image(0, -110, `pet_${this.truck.view.pet}_s`).setScale(PX * 2));
     const pct = Math.round(clamp(this.truck.x / this.terrain.finishX, 0, 1) * 100);
     const line = (y, a, b, col = COL.inkS) => {
@@ -1190,10 +1196,8 @@ class GameScene extends Phaser.Scene {
     line(60, "TEMPO", fmtTime(this.raceTime));
     line(100, "MOEDAS", "+" + this.coinsGot, "#e0a838");
     this.resultButtons(c, [
-      ["SAIR", COL.red, () => UI.go(this, "Menu")],
-      ["FASES", COL.blue, () => UI.go(this, "Levels")],
-      ["NOVA PISTA", COL.pink, () => UI.go(this, "Game", { mode: "solo", biome: this.biomeKey })],
-      ["REPETIR", COL.green, () => this.restart()],
+      ["MENU", COL.red, () => UI.go(this, "Levels"), 44],
+      ["JOGAR NOVAMENTE", COL.green, () => this.restart(), 76],
     ]);
   }
 
@@ -1231,7 +1235,7 @@ class GameScene extends Phaser.Scene {
     c.add(this.rematchInfo);
     this.rematchBtn = UI.button(this, -110, 196, "REVANCHE", { w: 56, h: 12, color: COL.green, size: 20, onClick: (b) => this.askRematch(b), fixed: true });
     c.add(this.rematchBtn);
-    const exitBtn = UI.button(this, 110, 196, "SAIR", {
+    const exitBtn = UI.button(this, 110, 196, "MENU", {
       fixed: true,
       w: 44,
       h: 12,

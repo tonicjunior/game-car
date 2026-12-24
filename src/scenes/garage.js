@@ -85,7 +85,8 @@ class GarageScene extends Phaser.Scene {
     const owned = Save.get("owned").includes(tc.key);
     const using = Save.get("color") === tc.key;
     this.pet = tc.pet;
-    this.body.setTexture("truck_" + tc.key);
+    this.turboF = null;
+    setTruckArt(this.body, tc.key);
     this.wheels.forEach((w) => w.setTexture("wheel_" + tc.key));
     this.driverTxt.setText("MOTORISTA: " + tc.driver.toUpperCase());
     this.nameTxt.setText(tc.name.toUpperCase());
@@ -135,7 +136,15 @@ class GarageScene extends Phaser.Scene {
 
   update(t, dt) {
     this.bd.update(0, 0, dt);
-    this.wheels.forEach((w) => (w.rotation += dt * 0.004));
+    // de tempos em tempos o carrinho "acelera", para mostrar a animação dele
+    this.demo = (this.demo || 0) + dt;
+    const fast = this.demo % 4000 > 1800;
+    const f = fast ? Math.floor(this.demo / 75) % TURBO_ART.frames : null;
+    if (f !== this.turboF) {
+      this.turboF = f;
+      setTruckArt(this.body, TRUCK_COLORS[this.idx].key, f);
+    }
+    this.wheels.forEach((w) => (w.rotation += dt * (fast ? 0.014 : 0.004)));
     // pisca de vez em quando
     const blink = Math.sin(t / 700) > 0.985;
     this.head.setTexture(`pet_${this.pet}_${blink ? "b" : this.face}`);

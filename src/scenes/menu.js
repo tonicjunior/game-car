@@ -149,10 +149,7 @@ class MenuScene extends Phaser.Scene {
     });
 
     // som e moedas
-    this.sndBtn = UI.iconButton(this, 48, 44, Sfx.muted ? "i_mute" : "i_sound", (img) => {
-      Sfx.setMuted(!Sfx.muted);
-      img.setTexture(Sfx.muted ? "i_mute" : "i_sound");
-    });
+    this.sndBtn = UI.soundButton(this, 0);
     this.add.image(GAME_W - 150, 44, Art.panel(this, 38, 12, COL.cream)).setScale(PX).setDepth(60);
     this.add.image(GAME_W - 202, 40, "coin").setScale(PX).setDepth(61);
     UI.text(this, GAME_W - 130, 38, String(Save.get("coins")), 24, "#ffd75e", { depth: 61 });

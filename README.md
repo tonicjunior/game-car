@@ -34,17 +34,19 @@ No menu de pausa dá para desligar o **tremor da câmera** (acessibilidade).
 
 ## Modos
 
-- **Solo** — 3 mundos com dificuldade crescente, cada um com sua carga:
+- **Solo** — 5 mundos com dificuldade crescente, cada um com sua carga:
   - 🌸 **Campo Florido** — Bolo de Morango
   - ❄️ **Pico Nevado** — Presente de Natal (chão escorregadio!)
   - 🌵 **Dunas do Sol** — Ovos Caipiras (rampas maiores)
+  - 🌋 **Vale do Vulcão** — Pizzas Quentinhas (subidas fortes)
+  - 🌃 **Cidade da Noite** — Aquário do Peixinho (a mais longa e difícil)
   - A pista é **sorteada a cada entrega**: muda o relevo e o estilo (rampas, vales, calombos, degraus...). Um mapa mostra o traçado antes da largada.
-  - **Repetir** corre de novo na mesma pista, contra o **fantasma** da sua melhor corrida nela. **Nova pista** sorteia outra.
+  - **Jogar novamente** corre de novo na mesma pista, contra o **fantasma** da sua melhor corrida nela. Para sortear outra, toque em **Menu** e escolha a fase de novo.
 - **Multiplayer P2P** — corrida em tempo real na mesma pista (sorteada pelo anfitrião):
   1. Digite um apelido.
   2. Desafie alguém da lista de jogadores online **ou** mande seu código de 5 letras / link para um amigo.
   3. O outro aceita, uma roleta sorteia a pista na tela dos dois, e eles largam juntos na contagem. Quem entregar primeiro vence. Dá para pedir **revanche**.
-- **Garagem** — gaste as moedas em novos carrinhos, cada um com seu motorista: gato, pinguim, sapo, vira-lata, coelha e raposa. É só visual: todos correm igual.
+- **Garagem** — gaste as moedas em novos carrinhos, cada um com seu motorista: gato, raposa, vira-lata, sapo, coelha, pinguim e morcego. Em alta velocidade, cada carrinho tem a sua própria animação e o seu rastro. É só visual: todos correm igual.
 
 ## Técnico
 
